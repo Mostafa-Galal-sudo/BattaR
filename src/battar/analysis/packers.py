@@ -1,8 +1,8 @@
 """M3: pure packer/protector heuristics. No external tools, no I/O, no execution.
 
-DIE/capa subprocess invocation (`run_diec`, `run_capa`, `shutil.which`,
-`subprocess`) is **not** here; it stays in `battar.py`/`integrations` (M7).
-`diec_is_dotnet` / `diec_display_name` / `build_verdict` operate on an
+DIE/capa external-tool invocation (`run_diec`, `run_capa`, `shutil`, etc.)
+is **not** here; external tool integration stays in `battar.py`/`integrations`
+(M7). `diec_is_dotnet` / `diec_display_name` / `build_verdict` operate on an
 already-parsed `diec_result` dict and are pure.
 """
 
