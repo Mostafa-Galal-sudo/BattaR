@@ -170,6 +170,63 @@ KNOWN_PACKER_SECTIONS = {
     ".PACKED": "Generic packer",
 }
 
+# Section names that look "nonstandard" but are normal output of common
+# toolchains (Go, Rust, MSVC extras) — excluded from the "unusual section
+# name" signal so we don't flag every Go/Rust binary as packed.
+BENIGN_NONSTANDARD_SECTIONS = {
+    ".gopclntab", ".noptrdata", ".itablink", ".typelink", ".go.buildinfo",
+    ".data.rel.ro", ".rustc", ".debug_gdb_scripts",
+    ".didat", ".crt", ".gfids", ".00cfg", ".voltbl",
+}
+
+# Ordinary section names for either format — anything outside this set AND
+# outside BENIGN_NONSTANDARD_SECTIONS AND not a KNOWN_PACKER_SECTIONS hit
+# counts toward the "nonstandard section name ratio" signal.
+STANDARD_SECTION_NAMES = {
+    ".text", ".data", ".rdata", ".rsrc", ".reloc", ".idata", ".edata",
+    ".pdata", ".xdata", ".tls", ".bss", ".init", ".fini", ".plt", ".got",
+    ".got.plt", ".dynamic", ".dynsym", ".dynstr", ".rodata", ".symtab",
+    ".strtab", ".shstrtab", ".comment", ".note", ".interp", ".eh_frame",
+    ".eh_frame_hdr", ".init_array", ".fini_array", ".hash", ".gnu.hash",
+    ".gnu.version", ".gnu.version_r", ".rela.dyn", ".rela.plt",
+}
+
+# Best-effort, non-exhaustive entry-point byte signatures for a handful of
+# widely-documented packer decompression stubs (PEiD-style). This is a small
+# fallback for when a real signature engine (diec/PEiD/YARA) isn't on the
+# $PATH — it will miss custom/renamed/newer packer builds. Patterns are
+# regexes over raw bytes read at the file offset of the entry point.
+ENTRY_POINT_SIGNATURES = [
+    ("UPX", re.compile(rb"\x60\xbe.{4}\x8d\xbe.{4}\x57", re.DOTALL)),          # pushad; mov esi,imm32; lea edi,[esi+imm32]; push edi
+    ("ASPack", re.compile(rb"\x60\xe8\x00{3}\x00", re.DOTALL)),                 # pushad; call $+5
+    ("PECompact", re.compile(rb"\xb8.{4}\x50\x64\xff\x35", re.DOTALL)),         # mov eax,imm32; push eax; push fs:[0]
+    ("Generic packed stub (pushad+popad pattern)", re.compile(rb"\x60.{0,24}\x61", re.DOTALL)),
+]
+
+# Classic minimal import set of a runtime self-unpacking stub. A binary whose
+# *entire* import table is a small subset of this is a strong packer signal —
+# much more reliable than a bare "few imports" count (which false-positives
+# on .NET/CLR binaries that legitimately import only _CorExeMain).
+UNPACKER_STUB_IMPORTS = {
+    "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA", "LoadLibraryExW",
+    "GetProcAddress", "VirtualAlloc", "VirtualAllocEx", "VirtualProtect",
+    "VirtualFree", "ExitProcess", "GetModuleHandleA", "GetModuleHandleW",
+}
+
+# Standard PE resource type IDs where high entropy is *expected and normal*
+# (compressed image formats), so they shouldn't count toward "suspicious
+# packed resource" — as opposed to e.g. RT_RCDATA blobs, which are unusual
+# to see at 8.0/8.0 entropy.
+RESOURCE_TYPE_NAMES = {
+    1: "RT_CURSOR", 2: "RT_BITMAP", 3: "RT_ICON", 4: "RT_MENU",
+    5: "RT_DIALOG", 6: "RT_STRING", 7: "RT_FONTDIR", 8: "RT_FONT",
+    9: "RT_ACCELERATOR", 10: "RT_RCDATA", 11: "RT_MESSAGETABLE",
+    12: "RT_GROUP_CURSOR", 14: "RT_GROUP_ICON", 16: "RT_VERSION",
+    17: "RT_DLGINCLUDE", 19: "RT_PLUGPLAY", 20: "RT_VXD",
+    21: "RT_ANICURSOR", 22: "RT_ANIICON", 23: "RT_HTML", 24: "RT_MANIFEST",
+}
+RESOURCE_TYPES_HIGH_ENTROPY_NORMAL = {1, 2, 3, 12, 14, 21, 22}  # icon/cursor/bitmap families
+
 # (tag, compiled regex) checked in order against every extracted string.
 # Order matters: more specific / higher-severity categories are checked first
 # so a string matching several patterns gets the most security-relevant tag.
@@ -242,12 +299,19 @@ def _sword_animation():
  ▓▒░═══════════════════════════════════════════════════░▒▓""",
     ]
 
+    lines_printed = 0
     try:
         for frame in frames:
-            _clear_screen()
-            print(f"{C.BOLD}{C.BLOOD_RED}{frame}{C.RESET}")
+            block = f"{C.BOLD}{C.BLOOD_RED}{frame}{C.RESET}\n"
+            if lines_printed:
+                sys.stdout.write(f"\033[{lines_printed}A\033[J")
+            sys.stdout.write(block)
+            sys.stdout.flush()
+            lines_printed = block.count("\n")
             time.sleep(0.09)
-        _clear_screen()
+        if lines_printed:
+            sys.stdout.write(f"\033[{lines_printed}A\033[J")
+            sys.stdout.flush()
     except Exception:
         # never let a cosmetic animation crash the actual tool
         pass
@@ -365,6 +429,56 @@ def shannon_entropy(data):
     return -sum((c / length) * math.log2(c / length) for c in counts.values())
 
 
+def sliding_window_entropy(data, block_size=256):
+    """Block-based entropy scan. Returns (max_block_entropy, offset_of_max)
+    so a small encrypted/compressed stub hidden inside an otherwise normal
+    (low-average-entropy) section still gets caught — a whole-section
+    average can dilute a small hot spot down below any threshold."""
+    if not data:
+        return 0.0, 0
+    best_val, best_off = 0.0, 0
+    for off in range(0, len(data), block_size):
+        block = data[off:off + block_size]
+        if len(block) < 32:  # too small to give a meaningful entropy reading
+            continue
+        val = shannon_entropy(block)
+        if val > best_val:
+            best_val, best_off = val, off
+    return best_val, best_off
+
+
+def chi_square_stat(data):
+    """Chi-square goodness-of-fit of the byte distribution against a
+    uniform distribution (256 buckets, 255 degrees of freedom). Used
+    alongside Shannon entropy, not instead of it: two buffers can both
+    read ~8.0/8.0 entropy while having very different chi-square values —
+    true encrypted/already-compressed-then-encrypted data lands close to
+    the expected value for genuine randomness (~255 ± ~23), while plain
+    single-pass compression (deflate/LZMA output, or a compressed image)
+    tends to read noticeably higher due to residual header/Huffman
+    structure that Shannon entropy alone doesn't capture."""
+    if not data:
+        return 0.0
+    length = len(data)
+    counts = Counter(data)
+    expected = length / 256.0
+    return sum(((counts.get(b, 0) - expected) ** 2) / expected for b in range(256))
+
+
+def randomness_class(entropy, chi):
+    """Coarse label distinguishing 'looks encrypted/random' from 'looks
+    like compressed-but-structured data' at high entropy. Only meaningful
+    when entropy is already high (>=7.2) — at lower entropy this doesn't
+    apply and callers shouldn't use the label."""
+    if entropy < 7.2:
+        return None
+    # Expected chi-square for a uniform 256-bucket distribution: mean 255,
+    # std-dev sqrt(2*255) ~= 22.6. Comfortably within ~3 std-devs of that
+    # reads as "statistically uniform" (encryption-like); well above it
+    # reads as "high entropy but still structured" (compression-like).
+    return "encrypted/random-like" if chi <= 255 + 3 * 22.6 else "compressed/structured"
+
+
 def entropy_bar(value, width=24):
     """Render a colored block-bar for an entropy value out of 8.0."""
     filled = max(0, min(width, round((value / 8.0) * width)))
@@ -414,6 +528,74 @@ def show_entropy(overall, section_entropies, args, summary=None):
             remaining_note(total - args.limit, args.limit)
 
 
+_DIEC_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /]*?)\s*:\s*(.+?)\s*$")
+
+
+def run_diec(path, timeout=20):
+    """Best-effort call to Detect It Easy's CLI (`diec`), if installed on
+    $PATH. This is a GLOBAL detection layer — used for both ELF and PE —
+    and takes priority over our own heuristics when it returns something,
+    since a real signature database beats guessing from entropy/section
+    names alone. Never fatal: any failure (not installed, timeout, unknown
+    output) just means the caller falls back to the heuristic path.
+    Returns None on failure, else a dict like:
+        {"format": "PE32", "linker": "Microsoft Linker(8.0)",
+         "libraries": ["Newton Json", ".NET Framework(CLR 2.0.50727)"],
+         "protector": "Confuser(1.X)", "packer": None, "raw": "<full output>"}
+    """
+    exe = shutil.which("diec") or shutil.which("die")
+    if not exe:
+        return None
+    try:
+        # -i/--info forces diec to include the compiler/linker/protector/packer
+        # breakdown; without it, some diec builds only print the bare file
+        # format line (e.g. just "PE32") and skip everything else.
+        proc = subprocess.run([exe, "-i", path], capture_output=True, text=True, timeout=timeout)
+    except Exception:
+        return None
+    out = proc.stdout.strip()
+    if not out:
+        return None
+
+    result = {"format": None, "linker": None, "libraries": [], "protector": None,
+              "packer": None, "compiler": None, "raw": out}
+    lines = out.splitlines()
+    if lines:
+        result["format"] = lines[0].strip()
+    for line in lines[1:]:
+        m = _DIEC_LINE.match(line)
+        if not m:
+            continue
+        key, value = m.group(1).strip().lower(), m.group(2).strip()
+        if key == "library":
+            result["libraries"].append(value)
+        elif key == "linker":
+            result["linker"] = value
+        elif key == "protector":
+            result["protector"] = value
+        elif key == "packer":
+            result["packer"] = value
+        elif key == "compiler":
+            result["compiler"] = value
+    return result
+
+
+def diec_is_dotnet(diec_result):
+    if not diec_result:
+        return False
+    libs = " ".join(diec_result.get("libraries") or []).lower()
+    return ".net" in libs or "mono" in libs
+
+
+def diec_display_name(diec_result):
+    """The single most useful name to show from a diec result — prefer a
+    protector, then a packer, else None (meaning diec ran but found neither,
+    e.g. a plain unprotected binary)."""
+    if not diec_result:
+        return None
+    return diec_result.get("protector") or diec_result.get("packer") or None
+
+
 def detect_packer(section_names, section_entropies, is_pe=False, import_count=None,
                    overall_entropy=None, has_sections=True):
     findings = []
@@ -442,10 +624,170 @@ def detect_packer(section_names, section_entropies, is_pe=False, import_count=No
     return findings
 
 
-def show_packer(findings, summary=None):
+def nonstandard_section_ratio(section_names):
+    """Fraction of section names that are neither ordinary compiler output
+    (STANDARD_SECTION_NAMES), a known benign toolchain artifact (Go/Rust/
+    MSVC extras), nor a known packer section. Catches randomized/garbage
+    section names (e.g. a .NET protector's `!mmUPp`) that won't match any
+    fixed name list — the signal here is "how unusual", not "which one"."""
+    names = [n.strip("\x00").strip() for n in section_names if n.strip("\x00").strip()]
+    if not names:
+        return 0.0
+    unusual = 0
+    numbered = re.compile(r"^/\d+$")  # COFF long-name string-table refs (MinGW/MSVC debug sections) — normal
+    for n in names:
+        low, up = n.lower(), n.upper()
+        if low in STANDARD_SECTION_NAMES or low in BENIGN_NONSTANDARD_SECTIONS or up in KNOWN_PACKER_SECTIONS \
+                or numbered.match(n):
+            continue
+        unusual += 1
+    return unusual / len(names)
+
+
+def build_verdict(diec_result, signals, kind="Packer/Protector"):
+    """Consolidate every independent signal (section-name match, entry-point
+    byte-signature, RWX+entropy, import-shape, nonstandard-name ratio, ...)
+    into ONE named verdict with a confidence score, instead of a pile of
+    disjoint bullets with no bottom line. `signals` is a list of
+    (weight:int, label:str, name:str-or-None) for every signal that fired.
+    A `diec` hit is authoritative and short-circuits the heuristic score."""
+    diec_name = diec_display_name(diec_result)
+    if diec_name:
+        return {"name": diec_name, "confidence": 95, "band": "HIGH",
+                "source": "diec", "signals": signals, "kind": kind}
+
+    score = min(100, sum(w for w, _, _ in signals))
+    named = [n for _, _, n in signals if n]
+    name = Counter(named).most_common(1)[0][0] if named else None
+
+    if score >= 70:
+        band = "HIGH"
+    elif score >= 35:
+        band = "MEDIUM"
+    elif score > 0:
+        band = "LOW"
+    else:
+        band = "NONE"
+
+    return {"name": name or ("Unknown" if score > 0 else None), "confidence": score,
+            "band": band, "source": "heuristic", "signals": signals, "kind": kind}
+
+
+def show_diec_result(diec_result):
+    """Print diec's own findings as their own proper section — not folded
+    into a single line — so the raw signature-engine output (format,
+    linker, every library, protector, packer, compiler) is visible exactly
+    like every other section in the tool."""
+    if not diec_result:
+        return
+    banner("SIGNATURE ENGINE (diec)")
+    if diec_result.get("format"):
+        kv("Format", diec_result["format"], C.BLUE, key_width=20)
+    if diec_result.get("linker"):
+        kv("Linker", diec_result["linker"], C.RESET, key_width=20)
+    if diec_result.get("compiler"):
+        kv("Compiler", diec_result["compiler"], C.RESET, key_width=20)
+    for lib in diec_result.get("libraries") or []:
+        kv("Library", lib, C.CYAN, key_width=20)
+    if diec_result.get("protector"):
+        kv("Protector", diec_result["protector"], C.RED, key_width=20)
+    if diec_result.get("packer"):
+        kv("Packer", diec_result["packer"], C.RED, key_width=20)
+    if not any([diec_result.get("linker"), diec_result.get("compiler"),
+                diec_result.get("libraries"), diec_result.get("protector"),
+                diec_result.get("packer")]):
+        print(f"  {C.GREEN}diec ran but reported no protector/packer/library signatures{C.RESET}")
+    print()
+
+
+_CAPA_TIMEOUT = 180  # rule matching is genuinely slow on larger binaries — this only
+                     # runs at all when `capa` is actually installed (opt-in by install)
+
+
+def run_capa(path, timeout=_CAPA_TIMEOUT):
+    """Best-effort call to Mandiant/FLARE's `capa` — a capability-detection
+    engine (process injection, persistence, C2, anti-debug, ...), not a
+    packer identifier. Genuinely complementary to diec: diec answers 'what
+    compiled/protected this', capa answers 'what does this thing actually
+    do'. Same philosophy as run_diec() — silent no-op if not installed,
+    never fatal, never blocks the rest of the tool on failure/timeout."""
+    exe = shutil.which("capa")
+    if not exe:
+        return None
+    try:
+        proc = subprocess.run([exe, "-j", path], capture_output=True, text=True, timeout=timeout)
+    except Exception:
+        return None
+    out = (proc.stdout or "").strip()
+    if not out:
+        return None
+    try:
+        data = json.loads(out)
+    except Exception:
+        return None
+
+    # Schema has drifted across capa major versions — be defensive rather
+    # than commit to one exact shape.
+    rules = data.get("rules")
+    if not isinstance(rules, dict):
+        rules = {k: v for k, v in data.items() if isinstance(v, dict) and "meta" in v}
+
+    results = []
+    for rule_name, rule_obj in rules.items():
+        meta = rule_obj.get("meta", {}) if isinstance(rule_obj, dict) else {}
+        name = meta.get("name", rule_name)
+        namespace = meta.get("namespace", "")
+        attack = meta.get("att&ck") or meta.get("attack") or []
+        if isinstance(attack, str):
+            attack = [attack]
+        results.append({"name": name, "namespace": namespace, "attack": attack})
+
+    results.sort(key=lambda r: (r["namespace"], r["name"]))
+    return results
+
+
+def show_capa(capa_results, limit=25):
+    if capa_results is None:
+        return
+    banner("CAPABILITIES (capa)")
+    if not capa_results:
+        print(f"  {C.GREEN}capa ran but matched no capability rules{C.RESET}")
+        print()
+        return
+    for r in capa_results[:limit]:
+        ns = f"  {C.GRAY}[{r['namespace']}]{C.RESET}" if r["namespace"] else ""
+        print(f"  {C.BOLD}{r['name']}{C.RESET}{ns}")
+        for tech in r["attack"][:2]:
+            print(f"     {C.GRAY}└─ ATT&CK: {tech}{C.RESET}")
+    if len(capa_results) > limit:
+        print(f"  {C.GRAY}... {len(capa_results) - limit} more capabilities not shown "
+              f"(use --all to show everything){C.RESET}")
+    print()
+
+
+def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=None):
     banner("PACKER DETECTION")
     if summary is not None:
         summary["packer_findings"] = len(findings)
+
+    if verdict is not None:
+        band_color = {"HIGH": C.RED, "MEDIUM": C.YELLOW, "LOW": C.RESET, "NONE": C.GREEN}[verdict["band"]]
+        if verdict["name"]:
+            src = "diec" if verdict["source"] == "diec" else "heuristic"
+            label = f"{verdict['name']}  ({verdict['confidence']}% confidence, {src})"
+        else:
+            label = "None detected"
+        kv(verdict["kind"], label, band_color, key_width=20)
+        if verdict["source"] == "diec" and diec_result and diec_result.get("libraries"):
+            note("via diec — " + ", ".join(diec_result["libraries"][:4]))
+        for extra in (notes or []):
+            note(extra)
+        if summary is not None:
+            summary["packer_name"] = verdict["name"]
+            summary["packer_confidence"] = verdict["confidence"]
+            summary["packer_band"] = verdict["band"]
+        print()
+
     if not findings:
         print(f"  {C.GREEN}No known packer signatures or high-entropy sections detected{C.RESET}")
         return
@@ -1591,6 +1933,169 @@ def show_build_info_pe(pe):
         kv("PDB Path", "Not present / stripped")
 
 
+def pe_is_dotnet(pe, diec_result=None, path=None):
+    """CLR/.NET check with three independent fallbacks, since a protector
+    (e.g. Confuser) can tamper with the optional header in ways that make
+    pefile fail to auto-populate DIRECTORY_ENTRY_COM_DESCRIPTOR even though
+    the file genuinely is a .NET assembly:
+      1. pefile's normal parsed attribute (works for untampered files)
+      2. the raw COM-descriptor data-directory entry (index 14) checked by
+         hand — survives a shrunk NumberOfRvaAndSizes or other quirks that
+         stop pefile from building the attribute
+      3. diec's opinion, if it ran
+      4. `file`/libmagic's opinion (path given) — this is what caught it
+         when the other three missed a Confuser-protected sample: `file`
+         reported '... Mono/.Net assembly' straight from its own signature
+         database, independent of anything pefile parses
+    """
+    if hasattr(pe, "DIRECTORY_ENTRY_COM_DESCRIPTOR"):
+        return True
+    try:
+        dd = pe.OPTIONAL_HEADER.DATA_DIRECTORY
+        if len(dd) > 14 and dd[14].VirtualAddress and dd[14].Size:
+            return True
+    except Exception:
+        pass
+    if diec_is_dotnet(diec_result):
+        return True
+    if path:
+        try:
+            out = subprocess.run(["file", path], capture_output=True, text=True, timeout=5).stdout
+            if re.search(r"mono|\.net", out, re.IGNORECASE):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def pe_entry_point_bytes(pe, n=32):
+    try:
+        rva = pe.OPTIONAL_HEADER.AddressOfEntryPoint
+        return pe.get_data(rva, n)
+    except Exception:
+        return None
+
+
+def match_entry_point_signature(data):
+    if not data:
+        return None
+    for name, pattern in ENTRY_POINT_SIGNATURES:
+        if pattern.match(data):
+            return name
+    return None
+
+
+def pe_section_perms(sec):
+    r = bool(sec.IMAGE_SCN_MEM_READ)
+    w = bool(sec.IMAGE_SCN_MEM_WRITE)
+    x = bool(sec.IMAGE_SCN_MEM_EXECUTE)
+    return r, w, x
+
+
+def pe_overlay_info(path, pe):
+    """Bytes appended after the last section AND after any Authenticode
+    certificate table / COFF symbol table — i.e. data the PE format doesn't
+    account for at all. A large unexplained overlay is a classic
+    self-extracting-dropper / trojanized-installer technique. Legitimate
+    non-stripped MinGW/MSVC debug builds routinely carry a COFF symbol
+    table appended after the last section — that's excluded here so it
+    isn't mistaken for a dropper payload. Returns (overlay_size, cert_present)."""
+    try:
+        file_size = os.path.getsize(path)
+        end_of_sections = max((s.PointerToRawData + s.SizeOfRawData) for s in pe.sections)
+        sec_dir = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]  # IMAGE_DIRECTORY_ENTRY_SECURITY
+        cert_present = bool(sec_dir.VirtualAddress and sec_dir.Size)
+        # For this one directory entry, VirtualAddress is actually a raw
+        # file offset (PE spec special-case), not an RVA.
+        end_of_known = max(end_of_sections, sec_dir.VirtualAddress + sec_dir.Size) if cert_present else end_of_sections
+
+        sym_ptr = pe.FILE_HEADER.PointerToSymbolTable
+        num_syms = pe.FILE_HEADER.NumberOfSymbols
+        if sym_ptr and num_syms:
+            # 18-byte fixed-size symbol records, followed by a 4-byte string
+            # table length field (itself included in that length).
+            sym_table_end = sym_ptr + num_syms * 18
+            try:
+                str_table_len = int.from_bytes(open(path, "rb").read()[sym_table_end:sym_table_end + 4] or b"\x00\x00\x00\x00", "little")
+            except Exception:
+                str_table_len = 0
+            end_of_known = max(end_of_known, sym_table_end + max(str_table_len, 4))
+
+        overlay = max(0, file_size - end_of_known)
+        return overlay, cert_present
+    except Exception:
+        return 0, False
+
+
+def pe_tls_callback_count(pe):
+    """Number of TLS callbacks registered (0 if no TLS directory). Executing
+    before the real entry point, these are a common anti-debug/anti-analysis
+    spot for packers and protectors — currently invisible to this tool."""
+    if not hasattr(pe, "DIRECTORY_ENTRY_TLS"):
+        return 0
+    try:
+        tls = pe.DIRECTORY_ENTRY_TLS.struct
+        cb_va = tls.AddressOfCallBacks
+        if not cb_va:
+            return 0
+        is_64 = pe.OPTIONAL_HEADER.Magic == 0x20B
+        ptr_size = 8 if is_64 else 4
+        base = pe.OPTIONAL_HEADER.ImageBase
+        rva = cb_va - base
+        count = 0
+        for i in range(64):  # sane upper bound, real lists are tiny
+            raw = pe.get_data(rva + i * ptr_size, ptr_size)
+            val = int.from_bytes(raw, "little")
+            if val == 0:
+                break
+            count += 1
+        return count
+    except Exception:
+        return 0
+
+
+def pe_resource_scan(pe):
+    """Walk the resource tree (Type -> Name -> Language -> leaf data) and
+    flag entries whose entropy is high AND whose type isn't one where high
+    entropy is normal (icons/bitmaps/cursors are already-compressed image
+    data — flagging those as 'packed' is a common false positive). Also
+    reports whether a VERSION resource exists at all, since legitimate
+    signed software usually carries one and malware/packed samples often
+    don't."""
+    suspicious = []
+    has_version = False
+    if not hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"):
+        return suspicious, has_version
+
+    try:
+        for res_type in pe.DIRECTORY_ENTRY_RESOURCE.entries:
+            type_id = res_type.struct.Id if res_type.name is None else None
+            type_name = RESOURCE_TYPE_NAMES.get(type_id, str(res_type.name) if res_type.name else f"ID_{type_id}")
+            if type_id == 16:
+                has_version = True
+            if not hasattr(res_type, "directory"):
+                continue
+            for res_name in res_type.directory.entries:
+                if not hasattr(res_name, "directory"):
+                    continue
+                for res_lang in res_name.directory.entries:
+                    data_entry = getattr(res_lang, "data", None)
+                    if not data_entry:
+                        continue
+                    try:
+                        raw = pe.get_data(data_entry.struct.OffsetToData, data_entry.struct.Size)
+                    except Exception:
+                        continue
+                    if not raw:
+                        continue
+                    ent = shannon_entropy(raw)
+                    if ent >= 7.5 and type_id not in RESOURCE_TYPES_HIGH_ENTROPY_NORMAL:
+                        suspicious.append((type_name, ent, len(raw)))
+    except Exception:
+        pass
+    return suspicious, has_version
+
+
 def resolve_symbol(addr, funcs):
     """Find which function (if any) contains addr, and the offset into it — GDB style."""
     if not funcs:
@@ -1786,12 +2291,46 @@ def analyze_elf(path, sections, args, summary):
             overall_entropy = shannon_entropy(f.read())
 
     if "packer" in sections:
+        diec_result = run_diec(path)
+        show_diec_result(diec_result)
+        capa_results = run_capa(path)
+        show_capa(capa_results)
+        if capa_results is not None:
+            summary["capa_count"] = len(capa_results)
+
         findings = detect_packer(list(section_entropies.keys()), section_entropies, is_pe=False,
                                   overall_entropy=overall_entropy, has_sections=has_sections)
-        show_packer(findings, summary=summary)
+
+        signals = []
+        for raw_name in section_entropies.keys():
+            key = raw_name.strip("\x00").strip().upper()
+            if key in KNOWN_PACKER_SECTIONS:
+                signals.append((35, f"section name matches {KNOWN_PACKER_SECTIONS[key]}",
+                                 KNOWN_PACKER_SECTIONS[key]))
+        if section_entropies:
+            _, max_val = max(section_entropies.items(), key=lambda x: x[1])
+            if max_val >= 7.5:
+                signals.append((10, "high-entropy section", None))
+        if has_sections:
+            ratio = nonstandard_section_ratio(section_entropies.keys())
+            if ratio >= 0.3:
+                findings.append(("LOW", f"{ratio:.0%} of section names are non-standard/unrecognized"))
+                signals.append((10, "unusual section-name ratio", None))
+        elif overall_entropy is not None and overall_entropy >= 7.0:
+            signals.append((20, "no section headers + high overall entropy", None))
+
+        verdict = build_verdict(diec_result, signals, kind="Packer/Protector")
+        show_packer(findings, summary=summary, verdict=verdict, diec_result=diec_result)
 
     if "entropy" in sections:
         show_entropy(overall_entropy, section_entropies, args, summary=summary)
+        if overall_entropy is not None and overall_entropy >= 7.2:
+            with open(path, "rb") as f:
+                file_bytes = f.read()
+            chi = chi_square_stat(file_bytes)
+            rclass = randomness_class(overall_entropy, chi)
+            note(f"Chi-square randomness read: {rclass} (chi²={chi:.1f}, "
+                 f"expected ~255 for true randomness)")
 
     funcs = elf.functions
 
@@ -1953,27 +2492,147 @@ def analyze_pe(path, sections, args, summary):
     section_entropies = {}
     overall_entropy = None
     import_count = 0
+    imported_names = set()
     if hasattr(pe, "DIRECTORY_ENTRY_IMPORT"):
         for entry in pe.DIRECTORY_ENTRY_IMPORT:
-            import_count += len(entry.imports)
+            for imp in entry.imports:
+                import_count += 1
+                if imp.name:
+                    imported_names.add(imp.name.decode(errors="ignore"))
 
+    diec_result = None
     if "packer" in sections or "entropy" in sections:
         for sec in pe.sections:
             name = sec.Name.decode(errors="ignore").strip("\x00")
             try:
-                section_entropies[name] = sec.get_entropy()
+                data = sec.get_data()
+                section_entropies[name] = shannon_entropy(data)
             except Exception:
                 pass
         with open(path, "rb") as f:
             overall_entropy = shannon_entropy(f.read())
 
+    is_dotnet = None
     if "packer" in sections:
+        diec_result = run_diec(path)
+        show_diec_result(diec_result)
+        capa_results = run_capa(path)
+        show_capa(capa_results)
+        if capa_results is not None:
+            summary["capa_count"] = len(capa_results)
+
+        is_dotnet = pe_is_dotnet(pe, diec_result, path=path)
+
         raw_names = [sec.Name.decode(errors="ignore") for sec in pe.sections]
-        findings = detect_packer(raw_names, section_entropies, is_pe=True, import_count=import_count)
-        show_packer(findings, summary=summary)
+        base_findings = detect_packer(raw_names, section_entropies, is_pe=True,
+                                       import_count=None if is_dotnet else import_count)
+
+        # --- extra signals feeding the consolidated verdict ---
+        signals = []
+
+        for raw_name in raw_names:
+            key = raw_name.strip("\x00").strip().upper()
+            if key in KNOWN_PACKER_SECTIONS:
+                signals.append((35, f"section name matches {KNOWN_PACKER_SECTIONS[key]}",
+                                 KNOWN_PACKER_SECTIONS[key]))
+
+        ep_bytes = pe_entry_point_bytes(pe)
+        ep_match = match_entry_point_signature(ep_bytes)
+        if ep_match:
+            base_findings.append(("HIGH", f"Entry-point byte signature matches known stub: {ep_match} "
+                                           f"(heuristic — non-exhaustive, verify with diec/PEiD/ropper)"))
+            signals.append((35, f"entry-point signature: {ep_match}", ep_match))
+
+        rwx_sections = []
+        for sec in pe.sections:
+            r, w, x = pe_section_perms(sec)
+            sname = sec.Name.decode(errors="ignore").strip("\x00")
+            if w and x:
+                ent = section_entropies.get(sname, 0.0)
+                rwx_sections.append((sname, ent))
+        for sname, ent in rwx_sections:
+            sev = "HIGH" if ent >= 7.0 else "MEDIUM"
+            base_findings.append((sev, f"Section '{sname}' is RWX (writable + executable) with entropy "
+                                       f"{ent:.2f}/8.0 — classic self-decrypting unpacker-stub signature"))
+            if ent >= 7.0:
+                signals.append((15, "RWX section at high entropy", None))
+
+        packer_notes = []
+        if not is_dotnet and imported_names and imported_names.issubset(UNPACKER_STUB_IMPORTS) \
+                and len(imported_names & UNPACKER_STUB_IMPORTS) >= 2:
+            base_findings.append(("HIGH", f"Entire import table ({', '.join(sorted(imported_names))}) is a "
+                                           f"subset of the classic runtime-unpacker-stub import set"))
+            signals.append((15, "unpacker-stub import shape", None))
+        elif is_dotnet:
+            packer_notes.append("Skipping low-import-count packer heuristic — this is a .NET/CLR binary "
+                                 "(normal CLR exes import only _CorExeMain)")
+
+        ratio = nonstandard_section_ratio(raw_names)
+        if ratio >= 0.3:
+            base_findings.append(("LOW", f"{ratio:.0%} of section names are non-standard/unrecognized — "
+                                          f"consistent with a protector that randomizes section names"))
+            signals.append((10, "unusual section-name ratio", None))
+
+        overlay_size, cert_present = pe_overlay_info(path, pe)
+        if overlay_size > 4096:
+            base_findings.append(("MEDIUM", f"{overlay_size:,} bytes of overlay data after the last section "
+                                             f"(and after any Authenticode certificate) — common in "
+                                             f"self-extracting droppers"))
+            signals.append((10, "large overlay", None))
+        summary["overlay_size"] = overlay_size
+        summary["has_signature"] = cert_present
+
+        tls_count = pe_tls_callback_count(pe)
+        if tls_count:
+            base_findings.append(("MEDIUM", f"{tls_count} TLS callback(s) registered — code here runs "
+                                             f"before the real entry point, a common anti-debug spot"))
+            signals.append((10, "TLS callbacks present", None))
+        summary["tls_callbacks"] = tls_count
+
+        resource_hits, has_version = pe_resource_scan(pe)
+        for type_name, ent, size in resource_hits[:10]:
+            base_findings.append(("MEDIUM", f"Resource '{type_name}' ({size:,} bytes) has entropy "
+                                             f"{ent:.2f}/8.0 — unusual for this resource type "
+                                             f"(icons/bitmaps aside)"))
+        if resource_hits:
+            signals.append((10, "suspicious high-entropy resource(s)", None))
+        if not has_version:
+            base_findings.append(("LOW", "No VERSIONINFO resource present — legitimate signed software "
+                                          "usually carries one"))
+        summary["has_versioninfo"] = has_version
+
+        if not cert_present:
+            note_sev = "LOW" if not signals else "MEDIUM"
+            base_findings.append((note_sev, "No Authenticode signature present (presence only — not "
+                                             "validated/verified)"))
+
+        verdict = build_verdict(diec_result, signals, kind="Packer/Protector")
+
+        # possible multi-layer packing: an EP signature fired, but a *different*
+        # section also independently looks packed
+        if ep_match:
+            other_hot = [n for n, e in rwx_sections if e >= 7.0] + \
+                        [n for n, e in section_entropies.items() if e >= 7.5]
+            other_hot = [n for n in set(other_hot)]
+            if other_hot:
+                packer_notes.append(f"Possible multi-layer protection — {ep_match} stub detected at the "
+                                     f"entry point, plus independently high-entropy section(s): "
+                                     f"{', '.join(other_hot[:3])}")
+
+        show_packer(base_findings, summary=summary, verdict=verdict, diec_result=diec_result,
+                    notes=packer_notes)
+        summary["is_dotnet"] = is_dotnet
 
     if "entropy" in sections:
         show_entropy(overall_entropy, section_entropies, args, summary=summary)
+        if overall_entropy is not None and overall_entropy >= 7.2:
+            with open(path, "rb") as f:
+                file_bytes = f.read()
+            max_block, block_off = sliding_window_entropy(file_bytes)
+            chi = chi_square_stat(file_bytes)
+            rclass = randomness_class(overall_entropy, chi)
+            note(f"Chi-square randomness read: {rclass} (chi²={chi:.1f}, "
+                 f"expected ~255 for true randomness)")
 
     if "sections" in sections:
         banner("SECTIONS")
@@ -2087,8 +2746,26 @@ def compute_risk_verdict(summary):
 
     if "entropy" in summary and summary["entropy"] >= 7.2:
         score += 1
-    if summary.get("packer_findings"):
+
+    band = summary.get("packer_band")
+    if band == "HIGH":
+        score += 3
+    elif band == "MEDIUM":
         score += 2
+    elif band == "LOW":
+        score += 1
+    elif summary.get("packer_findings"):  # fallback if verdict wasn't computed
+        score += 2
+
+    if summary.get("overlay_size", 0) > 4096:
+        score += 1
+    if summary.get("tls_callbacks", 0) > 0:
+        score += 1
+    if summary.get("has_signature") is False and band in ("HIGH", "MEDIUM"):
+        score += 1
+    if summary.get("capa_count", 0) > 0:
+        score += 1
+
     if "dangerous_count" in summary:
         sev_points = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 1, "LOW": 0}
         score += sev_points.get(summary.get("dangerous_top"), 0)
@@ -2144,11 +2821,24 @@ def build_json_report(path, summary):
             "dep": summary.get("dep"),
             "cfg": summary.get("cfg"),
         }
+        report["dotnet"] = summary.get("is_dotnet")
+        report["overlay_size"] = summary.get("overlay_size")
+        report["has_signature"] = summary.get("has_signature")
+        report["tls_callbacks"] = summary.get("tls_callbacks")
+        report["has_versioninfo"] = summary.get("has_versioninfo")
 
     if "entropy" in summary:
         report["entropy"] = summary["entropy"]
     if "packer_findings" in summary:
         report["packer_findings"] = summary["packer_findings"]
+    if "capa_count" in summary:
+        report["capa_capability_count"] = summary["capa_count"]
+    if "packer_name" in summary:
+        report["packer_verdict"] = {
+            "name": summary.get("packer_name"),
+            "confidence": summary.get("packer_confidence"),
+            "band": summary.get("packer_band"),
+        }
     if "dangerous_count" in summary:
         report["dangerous_functions"] = {
             "count": summary["dangerous_count"],
@@ -2199,16 +2889,39 @@ def show_summary(summary):
         for label, enabled, penalty in checks:
             mark = f"{C.GREEN}✓ Enabled{C.RESET}" if enabled else f"{C.RED}✗ Disabled{C.RESET}"
             print(f"  {C.BOLD}{C.GRAY}{label:<18}{C.RESET}{mark}")
+        if summary.get("is_dotnet") is not None:
+            print(f"  {C.BOLD}{C.GRAY}{'.NET/CLR':<18}{C.RESET}"
+                  f"{C.CYAN if summary['is_dotnet'] else C.RESET}"
+                  f"{'Yes' if summary['is_dotnet'] else 'No'}{C.RESET}")
 
     if "entropy" in summary:
         overall = summary["entropy"]
         print(f"  {C.BOLD}{C.GRAY}{'Entropy':<18}{C.RESET}{entropy_bar(overall, width=16)} "
               f"{overall:.2f}/8.00")
 
-    if "packer_findings" in summary:
+    if "packer_name" in summary:
+        name = summary.get("packer_name")
+        band = summary.get("packer_band", "NONE")
+        color = {"HIGH": C.RED, "MEDIUM": C.YELLOW, "LOW": C.RESET, "NONE": C.GREEN}.get(band, C.RESET)
+        label = f"{name} ({summary.get('packer_confidence', 0)}%)" if name else "None detected"
+        print(f"  {C.BOLD}{C.GRAY}{'Packer/Protector':<18}{C.RESET}{color}{label}{C.RESET}")
+    elif "packer_findings" in summary:
         count = summary["packer_findings"]
         color = C.RED if count else C.GREEN
         print(f"  {C.BOLD}{C.GRAY}{'Packer signals':<18}{C.RESET}{color}{count} finding(s){C.RESET}")
+
+    if summary.get("overlay_size", 0) > 4096:
+        print(f"  {C.BOLD}{C.GRAY}{'Overlay':<18}{C.RESET}{C.YELLOW}{summary['overlay_size']:,} bytes{C.RESET}")
+    if "has_signature" in summary:
+        sig = summary["has_signature"]
+        print(f"  {C.BOLD}{C.GRAY}{'Digital Signature':<18}{C.RESET}"
+              f"{C.GREEN if sig else C.YELLOW}{'Present' if sig else 'Absent'}{C.RESET}")
+    if summary.get("tls_callbacks", 0) > 0:
+        print(f"  {C.BOLD}{C.GRAY}{'TLS Callbacks':<18}{C.RESET}{C.YELLOW}{summary['tls_callbacks']}{C.RESET}")
+    if "capa_count" in summary:
+        count = summary["capa_count"]
+        color = C.RED if count else C.GREEN
+        print(f"  {C.BOLD}{C.GRAY}{'Capa matches':<18}{C.RESET}{color}{count} capability(ies){C.RESET}")
 
     if "dangerous_count" in summary:
         count = summary["dangerous_count"]

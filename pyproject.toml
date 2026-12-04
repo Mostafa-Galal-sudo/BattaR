@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "battar"
+version = "0.1.0"
+description = "BattaR — quick static recon for ELF and PE binaries"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Mostafa Galal" }]
+
+# The analysis core itself must remain stdlib-only. Format parsers are
+# optional extras so a bare interpreter can still run the toolkit's
+# non-parser features and so a missing parser is a recoverable condition
+# instead of an install-time hard failure.
+dependencies = []
+
+[project.optional-dependencies]
+elf = ["pwntools>=4.11"]
+pe = ["pefile>=2023.2.7"]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "pytest-timeout>=2.0",
+    "jsonschema>=4.0",
+]
+
+[project.scripts]
+battar = "battar.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# ---------------------------------------------------------------------------
+# Test configuration
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "dynamic_execution: requires an explicitly authorized target run; only collected when BATTAR_TEST_ALLOW_EXECUTION=1",
+]
+# Fixture bytes are compared by hash; never let a plugin rewrite them.
+norecursedirs = [
+    "*.egg-info",
+    ".git",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+]
+
+[tool.coverage.run]
+branch = true
+include = ["battar.py"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+# The dynamic-execution region (offset discovery / strategy verification)
+# is intentionally uncovered in M0: it requires authorized execution.
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+]
+show_missing = true
+precision = 2
