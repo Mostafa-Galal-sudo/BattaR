@@ -246,3 +246,7 @@ def build_legacy_json_from_result(result: AnalysisResult) -> dict[str, Any]:
         return dict(result.legacy_report)
     path = result.binary_info.path or ""
     return build_legacy_json(path, result.legacy_summary)
+
+
+def build_json_report(path, summary):
+    return build_legacy_json(path, summary)

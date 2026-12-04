@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 _SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
 if os.path.isdir(_SRC) and _SRC not in sys.path:
     sys.path.insert(0, _SRC)
+from battar.reporting.terminal import C, _clear_screen, banner, kv, note, remaining_note, badge, entropy_bar, SEV_COLOR  # noqa: E402,F401
+from battar.ui.animation import _sword_animation, _CuttingAnimation, intro_banner  # noqa: E402,F401
 
 from battar.analysis.strings import (  # noqa: E402,F401
     INTERESTING_PATTERNS, FLAG_FILENAME_PATTERN, extract_strings, find_interesting_strings,
@@ -234,20 +236,6 @@ def _record_execution(summary, **fields):
     return record
 
 
-class C:
-    RESET = "\033[0m"
-    BOLD = "\033[1m"
-    RED = "\033[91m"
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    BLUE = "\033[94m"
-    CYAN = "\033[96m"
-    GRAY = "\033[97m"
-    MAGENTA = "\033[95m"
-    BLOOD_RED = "\033[38;5;88m"   # dark, "bloody" red
-    DARK_BLUE = "\033[38;5;18m"   # deep dark blue
-
-
 # Default number of rows shown per listing section before truncation
 DEFAULT_LIMIT = 40
 
@@ -364,186 +352,6 @@ GADGET_PATTERNS_32 = [
 # `INTERESTING_PATTERNS` extracted to `src/battar/analysis/strings.py`.
 
 
-def _clear_screen():
-    print("\033[2J\033[H", end="")
-
-
-def _sword_animation():
-    """A quick sword-draw-and-slash animation played once before the logo
-    settles. Purely cosmetic — skipped automatically on non-interactive
-    output (e.g. piped to a file) since there's no point animating there."""
-    if not sys.stdout.isatty():
-        return
-
-    frames = [
-        r"""
-
-
-
-                                                        ⚔""",
-        r"""
-
-
-                                              ⚔
-                                             ╱""",
-        r"""
-
-                                    ⚔
-                                   ╱
-                              ────╱""",
-        r"""
-                          ⚔
-                         ╱
-                    ────╱
-                   ╱
-              ▄▄▄▄╱
-             ▀▀▀▀""",
-        r"""
-
-   ═══════════════════════════════════════════════════►""",
-        r"""
-
- ▓▒░═══════════════════════════════════════════════════░▒▓""",
-    ]
-
-    lines_printed = 0
-    try:
-        for frame in frames:
-            block = f"{C.BOLD}{C.BLOOD_RED}{frame}{C.RESET}\n"
-            if lines_printed:
-                sys.stdout.write(f"\033[{lines_printed}A\033[J")
-            sys.stdout.write(block)
-            sys.stdout.flush()
-            lines_printed = block.count("\n")
-            time.sleep(0.09)
-        if lines_printed:
-            sys.stdout.write(f"\033[{lines_printed}A\033[J")
-            sys.stdout.flush()
-    except Exception:
-        # never let a cosmetic animation crash the actual tool
-        pass
-
-
-class _CuttingAnimation:
-    """A small in-place looping sword animation that plays on the REAL
-    terminal (bypassing any stdout redirect) for as long as recon is
-    actually running, then stops cleanly once the work is done."""
-
-    FRAMES = [
-        r"""  ⚔╲
-   ╲
-    ╲""",
-        r"""   ⚔
-  ╱ ╲""",
-        r"""  ╱⚔
- ╱""",
-        r"""  ✦⚡✦""",
-    ]
-
-    def __init__(self, label, real_stream=None):
-        self.label = label
-        self.stream = real_stream or sys.stdout
-        self._stop = threading.Event()
-        self._thread = None
-        self._lines_printed = 0
-
-    def _write(self, text):
-        try:
-            self.stream.write(text)
-            self.stream.flush()
-        except Exception:
-            pass
-
-    def _render(self, frame):
-        block = f"{C.BOLD}{C.BLOOD_RED}{frame}{C.RESET}\n{C.GRAY}⚔ cutting through {self.label}...{C.RESET}\n"
-        if self._lines_printed:
-            self._write(f"\033[{self._lines_printed}A\033[J")
-        self._write(block)
-        self._lines_printed = block.count("\n")
-
-    def _run(self):
-        if not self.stream.isatty():
-            return
-        i = 0
-        try:
-            while not self._stop.is_set():
-                self._render(self.FRAMES[i % len(self.FRAMES)])
-                i += 1
-                self._stop.wait(0.12)
-        except Exception:
-            pass
-
-    def start(self):
-        if not self.stream.isatty():
-            return
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=1)
-        if self._lines_printed:
-            self._write(f"\033[{self._lines_printed}A\033[J")
-
-
-def intro_banner():
-    _sword_animation()
-
-    art = r"""
-██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
-██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
-██████╔╝███████║   ██║      ██║   ███████║██████╔╝
-██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
-██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
-╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
-""".rstrip("\n")
-
-    print(f"{C.BOLD}{C.BLOOD_RED}{art}{C.RESET}")
-    subtitle = "Battar — بتّار — red-core toolkit"
-    width = max(len(l) for l in art.split("\n"))
-    pad = max(0, (width - len(subtitle)) // 2)
-    print(f"{' ' * pad}{C.BOLD}{C.GRAY}{subtitle}{C.RESET}\n")
-
-
-def banner(text):
-    width = 70
-    print(f"\n{C.BOLD}{C.CYAN}{'═' * width}{C.RESET}")
-    print(f"{C.BOLD}{C.CYAN} {text}{C.RESET}")
-    print(f"{C.BOLD}{C.CYAN}{'═' * width}{C.RESET}")
-
-
-def kv(key, value, color=C.RESET, key_width=22):
-    print(f"  {C.BOLD}{C.GRAY}{key:<{key_width}}{C.RESET}{C.BOLD}{color}{value}{C.RESET}")
-
-
-def note(text):
-    print(f"  {C.BOLD}{C.GRAY}   └─ {text}{C.RESET}")
-
-
-def remaining_note(remaining, limit):
-    print(f"  {C.BOLD}{C.YELLOW}... {remaining} more not shown "
-          f"(showing first {limit} — use --all to show everything, "
-          f"or --limit N to change this){C.RESET}")
-
-
-
-
-def entropy_bar(value, width=24):
-    """Render a colored block-bar for an entropy value out of 8.0."""
-    filled = max(0, min(width, round((value / 8.0) * width)))
-    color = C.RED if value >= 7.2 else (C.YELLOW if value >= 6.5 else C.GREEN)
-    bar = "█" * filled + "░" * (width - filled)
-    return f"{C.BOLD}{color}[{bar}]{C.RESET}"
-
-
-SEV_COLOR = {"CRITICAL": C.RED, "HIGH": C.RED, "MEDIUM": C.YELLOW, "LOW": C.RESET}
-
-
-def badge(sev):
-    """A small bracketed, colored severity badge, e.g. [CRITICAL]."""
-    color = SEV_COLOR.get(sev, C.RESET)
-    return f"{C.BOLD}{color}[{sev}]{C.RESET}"
 
 
 def show_entropy(overall, section_entropies, args, summary=None):
@@ -710,7 +518,7 @@ def run_capa(path, timeout=_CAPA_TIMEOUT):
     return results
 
 
-def show_capa(capa_results, limit=25):
+def show_capa(capa_results, limit=25, all=False):
     if capa_results is None:
         return
     banner("CAPABILITIES (capa)")
@@ -718,12 +526,13 @@ def show_capa(capa_results, limit=25):
         print(f"  {C.GREEN}capa ran but matched no capability rules{C.RESET}")
         print()
         return
-    for r in capa_results[:limit]:
+    shown = capa_results if all else capa_results[:limit]
+    for r in shown:
         ns = f"  {C.GRAY}[{r['namespace']}]{C.RESET}" if r["namespace"] else ""
         print(f"  {C.BOLD}{r['name']}{C.RESET}{ns}")
         for tech in r["attack"][:2]:
             print(f"     {C.GRAY}└─ ATT&CK: {tech}{C.RESET}")
-    if len(capa_results) > limit:
+    if not all and len(capa_results) > limit:
         print(f"  {C.GRAY}... {len(capa_results) - limit} more capabilities not shown "
               f"(use --all to show everything){C.RESET}")
     print()
@@ -2325,7 +2134,7 @@ def analyze_elf(path, sections, args, summary):
         diec_result = run_diec(path)
         show_diec_result(diec_result)
         capa_results = run_capa(path)
-        show_capa(capa_results)
+        show_capa(capa_results, limit=args.limit, all=args.all)
         if capa_results is not None:
             summary["capa_count"] = len(capa_results)
 
@@ -2548,7 +2357,7 @@ def analyze_pe(path, sections, args, summary):
         diec_result = run_diec(path)
         show_diec_result(diec_result)
         capa_results = run_capa(path)
-        show_capa(capa_results)
+        show_capa(capa_results, limit=args.limit, all=args.all)
         if capa_results is not None:
             summary["capa_count"] = len(capa_results)
 
@@ -2751,142 +2560,12 @@ def analyze_pe(path, sections, args, summary):
 
 # ───────────────────────────── MAIN ─────────────────────────────
 
-def compute_risk_verdict(summary):
-    """Shared scoring logic used by both the text RISK SUMMARY and --json
-    output, so the two never drift out of sync."""
-    fmt = summary.get("format", "?")
-    score = 0
-
-    if fmt == "ELF":
-        if not summary.get("nx"):
-            score += 2
-        if not summary.get("pie"):
-            score += 1
-        if not summary.get("canary"):
-            score += 2
-        relro = summary.get("relro")
-        if relro is not None and relro != "Full":
-            score += 1
-    elif fmt == "PE":
-        if not summary.get("aslr"):
-            score += 1
-        if not summary.get("dep"):
-            score += 2
-        if not summary.get("cfg"):
-            score += 1
-
-    if "entropy" in summary and summary["entropy"] >= 7.2:
-        score += 1
-
-    band = summary.get("packer_band")
-    if band == "HIGH":
-        score += 3
-    elif band == "MEDIUM":
-        score += 2
-    elif band == "LOW":
-        score += 1
-    elif summary.get("packer_findings"):  # fallback if verdict wasn't computed
-        score += 2
-
-    if summary.get("overlay_size", 0) > 4096:
-        score += 1
-    if summary.get("tls_callbacks", 0) > 0:
-        score += 1
-    if summary.get("has_signature") is False and band in ("HIGH", "MEDIUM"):
-        score += 1
-    if summary.get("capa_count", 0) > 0:
-        score += 1
-
-    if "dangerous_count" in summary:
-        sev_points = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 1, "LOW": 0}
-        score += sev_points.get(summary.get("dangerous_top"), 0)
-    if summary.get("interesting_count"):
-        score += 1
-    strat = summary.get("exploit_strategy")
-    if strat == "A":
-        score += 2
-    elif strat in ("B", "C", "D"):
-        score += 1
-
-    if score <= 2:
-        verdict = "LOW"
-    elif score <= 5:
-        verdict = "MEDIUM"
-    else:
-        verdict = "HIGH"
-    return score, verdict
+# compute_risk_verdict -> src/battar/reporting/legacy.py::compute_risk_verdict.
+from battar.reporting.legacy import compute_risk_verdict  # noqa: E402,F401
 
 
-def build_json_report(path, summary):
-    """A clean, machine-readable dict for --json — meant to be piped
-    straight into a pentest-report generator or another tool."""
-    score, verdict = compute_risk_verdict(summary)
-    exploit_labels = {
-        "A": "ret2system (direct, no leak)",
-        "B": "ret2libc (leak needed)",
-        "C": "execve syscall chain (no libc needed)",
-        "D": "open/read/write flag chain (no libc needed)",
-        None: None,
-    }
-    report = {
-        "file": os.path.abspath(path),
-        "format": summary.get("format"),
-        "protections": {},
-        "risk": {
-            "score": score,
-            "verdict": verdict,
-        },
-    }
-
-    if summary.get("format") == "ELF":
-        report["protections"] = {
-            "nx": summary.get("nx"),
-            "pie": summary.get("pie"),
-            "canary": summary.get("canary"),
-            "relro": summary.get("relro"),
-            "stripped": summary.get("stripped"),
-        }
-    elif summary.get("format") == "PE":
-        report["protections"] = {
-            "aslr": summary.get("aslr"),
-            "dep": summary.get("dep"),
-            "cfg": summary.get("cfg"),
-        }
-        report["dotnet"] = summary.get("is_dotnet")
-        report["overlay_size"] = summary.get("overlay_size")
-        report["has_signature"] = summary.get("has_signature")
-        report["tls_callbacks"] = summary.get("tls_callbacks")
-        report["has_versioninfo"] = summary.get("has_versioninfo")
-
-    if "entropy" in summary:
-        report["entropy"] = summary["entropy"]
-    if "packer_findings" in summary:
-        report["packer_findings"] = summary["packer_findings"]
-    if "capa_count" in summary:
-        report["capa_capability_count"] = summary["capa_count"]
-    if "packer_name" in summary:
-        report["packer_verdict"] = {
-            "name": summary.get("packer_name"),
-            "confidence": summary.get("packer_confidence"),
-            "band": summary.get("packer_band"),
-        }
-    if "dangerous_count" in summary:
-        report["dangerous_functions"] = {
-            "count": summary["dangerous_count"],
-            "highest_severity": summary.get("dangerous_top"),
-        }
-    if "interesting_count" in summary:
-        report["interesting_strings"] = summary["interesting_count"]
-    if "gadgets_found" in summary:
-        report["gadgets_found"] = summary["gadgets_found"]
-    if "exploit_strategy" in summary:
-        strat = summary["exploit_strategy"]
-        report["exploit"] = {
-            "strategy": strat,
-            "description": exploit_labels.get(strat),
-        }
-
-    return report
+# build_json_report -> src/battar/reporting/legacy.py::build_legacy_json.
+from battar.reporting.legacy import build_legacy_json, build_json_report  # noqa: E402,F401
 
 
 def show_summary(summary):

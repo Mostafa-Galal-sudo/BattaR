@@ -139,18 +139,22 @@ def test_show_capa_default_limit_is_25(battar):
     assert signature.parameters["limit"].default == 25
 
 
-def test_show_capa_truncation_is_hardcoded_and_ignores_all_flag(battar, capture):
-    """KNOWN DEFECT (pinned, not fixed in M0).
+def test_show_capa_all_shows_everything(battar, capture):
+    """M4 FIXED the M0 defect: ``--all`` now reaches ``show_capa``.
 
-    ``show_capa`` takes no ``args`` object, so the trailing hint
-    "use --all to show everything" is unactionable: ``--all`` cannot reach
-    this function. Scheduled for fix in M4 with regression tests.
+    Hardcoded ``limit=25`` no longer ignores ``all``; truncation note only
+    when not ``all``.
     """
-    _result, text = capture(battar.show_capa, _capa_results(30))
-    assert "capability 24" in text
-    assert "capability 25" not in text
-    assert "... 5 more capabilities not shown (use --all to show everything)" in text
-    assert "args" not in inspect.signature(battar.show_capa).parameters
+    _result, text = capture(battar.show_capa, _capa_results(30), 25, True)
+    assert "capability 24" in text and "capability 25" in text and "capability 29" in text
+    assert "more capabilities not shown" not in text
+    # default still truncates at 25 with accurate note
+    _result2, text2 = capture(battar.show_capa, _capa_results(30))
+    assert "capability 25" not in text2
+    assert "... 5 more capabilities not shown (use --all to show everything)" in text2
+    # explicit limit honoured
+    _result3, text3 = capture(battar.show_capa, _capa_results(4), 2, False)
+    assert "capability 02" not in text3 and "... 2 more capabilities not shown" in text3
 
 
 def test_show_capa_explicit_limit_is_honoured(battar, capture):
