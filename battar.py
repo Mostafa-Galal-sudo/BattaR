@@ -1358,13 +1358,15 @@ def _apply_dynamic_resource_limits():
     try:
         import resource
 
+        # NB: we do NOT cap `RLIMIT_AS` or `RLIMIT_NPROC` on *our* process.
+        # On real Linux that would make pwntools' `process(...)` `fork()`
+        # fail with `Errno 11 Resource temporarily unavailable`, and this is
+        # not a sandbox. Resource-DoS by a malicious target is out of scope.
         limits = {
             "RLIMIT_CORE": 16 * 1024 * 1024,  # bounded core size; destination verified separately
             "RLIMIT_FSIZE": 16 * 1024 * 1024,
             "RLIMIT_CPU": 60,
-            "RLIMIT_AS": 2 * 1024 * 1024 * 1024,
             "RLIMIT_NOFILE": 256,
-            "RLIMIT_NPROC": 256,
         }
         for name, value in limits.items():
             try:
