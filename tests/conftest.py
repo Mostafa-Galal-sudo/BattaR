@@ -41,6 +41,13 @@ GOLDEN = TESTS / "golden"
 GUARDS = TESTS / "guards"
 BATTAR_PY = ROOT / "battar.py"
 
+# Make the typed package (`src/battar`) importable for M1+ tests WITHOUT
+# shadowing the compatibility module `battar.py`, which is loaded separately
+# by path as `battar_under_test`. `src` is inserted first.
+_SRC = ROOT / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
 MODULE_NAME = "battar_under_test"
 
 # Captured before any guard patches the module attributes.
