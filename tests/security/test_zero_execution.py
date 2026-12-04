@@ -53,6 +53,20 @@ def _real_spawn_apis():
 
 
 def _spy_all_spawn_apis(monkeypatch, record):
+    # Import pwntools BEFORE installing spies: `from pwn import ...` runs
+    # `pwn/__init__.py`, which on Linux calls `subprocess.check_output(['file',...])`
+    # for `platform.architecture()`. We must not spy on that import-time probe.
+    try:
+        import pwn  # noqa: F401
+        import pwnlib.tubes.process  # noqa: F401
+        import pwnlib.elf.elf  # noqa: F401
+        try:
+            pwn.context.log_level = "error"
+        except Exception:
+            pass
+    except Exception:
+        pass
+
     def make(name):
         def spy(*a, **k):
             record.append((name, a, k))
