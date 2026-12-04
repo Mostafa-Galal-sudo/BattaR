@@ -81,7 +81,9 @@ def test_baseline_was_captured_from_unmodified_battar():
     """The active M2 baseline hash matches current battar.py; M0 evidence is preserved verbatim."""
     import hashlib
 
-    digest = hashlib.sha256((TESTS.parent / "battar.py").read_bytes()).hexdigest()
+    digest = hashlib.sha256(
+        (TESTS.parent / "battar.py").read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    ).hexdigest()
     assert BASELINE["provenance"]["battar_sha256"] == digest, (
         "baseline was captured from a different battar.py; regenerate with "
         "python scripts/capture_baseline.py"
@@ -210,8 +212,21 @@ def test_error_cases(name, run_cli):
     result = run_cli(*args)
 
     assert result.returncode == case["returncode"]
-    assert _slashes(normalize(result.stdout)) == _slashes(case["stdout"])
-    assert _slashes(normalize(result.stderr)) == _slashes(case["stderr"])
+
+    # argparse wording for invalid choices varies across Python builds; assert the stable parts.
+    if name == "bad_section":
+        assert "invalid choice" in result.stderr and "nope" in result.stderr
+        assert _slashes(normalize(result.stdout)) == _slashes(case["stdout"])
+        return
+
+    def canon(text):
+        text = _slashes(normalize(text))
+        # `<PATH>` (Windows temp abs) vs `<FIXTURES>/...` (POSIX abs) -> placeholder
+        text = re.sub(r"<PATH>|<FIXTURES>[^\s\"']*", "<X>", text)
+        return text
+
+    assert canon(result.stdout) == canon(case["stdout"])
+    assert canon(result.stderr) == canon(case["stderr"])
 
 
 def test_help_exits_zero(run_cli):
