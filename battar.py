@@ -26,6 +26,12 @@ from collections import Counter
 from datetime import datetime, timezone
 
 
+# M3: `src/battar/analysis/*` pure functions. battar.py stays standalone; add `src`.
+_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+if os.path.isdir(_SRC) and _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+
 # ───────────────────────── M2: dynamic-execution policy ─────────────────────
 #
 # Static analysis NEVER executes the analyzed target. The only path that may
@@ -610,63 +616,8 @@ def remaining_note(remaining, limit):
           f"or --limit N to change this){C.RESET}")
 
 
-def shannon_entropy(data):
-    """Shannon entropy in bits/byte (0.0 = uniform/empty, 8.0 = fully random)."""
-    if not data:
-        return 0.0
-    counts = Counter(data)
-    length = len(data)
-    return -sum((c / length) * math.log2(c / length) for c in counts.values())
-
-
-def sliding_window_entropy(data, block_size=256):
-    """Block-based entropy scan. Returns (max_block_entropy, offset_of_max)
-    so a small encrypted/compressed stub hidden inside an otherwise normal
-    (low-average-entropy) section still gets caught — a whole-section
-    average can dilute a small hot spot down below any threshold."""
-    if not data:
-        return 0.0, 0
-    best_val, best_off = 0.0, 0
-    for off in range(0, len(data), block_size):
-        block = data[off:off + block_size]
-        if len(block) < 32:  # too small to give a meaningful entropy reading
-            continue
-        val = shannon_entropy(block)
-        if val > best_val:
-            best_val, best_off = val, off
-    return best_val, best_off
-
-
-def chi_square_stat(data):
-    """Chi-square goodness-of-fit of the byte distribution against a
-    uniform distribution (256 buckets, 255 degrees of freedom). Used
-    alongside Shannon entropy, not instead of it: two buffers can both
-    read ~8.0/8.0 entropy while having very different chi-square values —
-    true encrypted/already-compressed-then-encrypted data lands close to
-    the expected value for genuine randomness (~255 ± ~23), while plain
-    single-pass compression (deflate/LZMA output, or a compressed image)
-    tends to read noticeably higher due to residual header/Huffman
-    structure that Shannon entropy alone doesn't capture."""
-    if not data:
-        return 0.0
-    length = len(data)
-    counts = Counter(data)
-    expected = length / 256.0
-    return sum(((counts.get(b, 0) - expected) ** 2) / expected for b in range(256))
-
-
-def randomness_class(entropy, chi):
-    """Coarse label distinguishing 'looks encrypted/random' from 'looks
-    like compressed-but-structured data' at high entropy. Only meaningful
-    when entropy is already high (>=7.2) — at lower entropy this doesn't
-    apply and callers shouldn't use the label."""
-    if entropy < 7.2:
-        return None
-    # Expected chi-square for a uniform 256-bucket distribution: mean 255,
-    # std-dev sqrt(2*255) ~= 22.6. Comfortably within ~3 std-devs of that
-    # reads as "statistically uniform" (encryption-like); well above it
-    # reads as "high entropy but still structured" (compression-like).
-    return "encrypted/random-like" if chi <= 255 + 3 * 22.6 else "compressed/structured"
+# M3: pure analysis re-exported from `src/battar/analysis/*`; inline duplicates removed.
+from battar.analysis.entropy import shannon_entropy, sliding_window_entropy, chi_square_stat, randomness_class  # noqa: F401,E402
 
 
 def entropy_bar(value, width=24):
@@ -1029,23 +980,13 @@ def get_text_section(elf_obj):
     return b"", 0
 
 
-def find_gadgets(data, base_addr, patterns):
-    """Search raw bytes for each (name, byte-pattern) and return
-    {name: [addr1, addr2, ...]} — every occurrence, ascending by address,
-    not just the first. Uses a single compiled regex scan per pattern
-    instead of a manual find()-loop."""
-    found = {}
-    for name, pattern in patterns:
-        addrs = [base_addr + m.start() for m in re.finditer(re.escape(pattern), data)]
-        if addrs:
-            found[name] = addrs
-    return found
+# M3: `find_gadgets` -> `src/battar/analysis/gadgets.py`.
+from battar.analysis.gadgets import find_gadgets, first_gadget  # noqa: F401,E402
 
 
 def _first_gadget(gadgets, name):
     """Convenience accessor: lowest address for a gadget name, or None."""
-    addrs = gadgets.get(name)
-    return addrs[0] if addrs else None
+    return first_gadget(gadgets, name)
 
 
 _ROPGADGET_DUMP_CACHE = {}
