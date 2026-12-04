@@ -129,13 +129,13 @@ def _dynamic_environment_safe(work_dir=None, core_scan_dir=None):
     work_dir = work_dir or tempfile.gettempdir()
     core_scan_dir = core_scan_dir or work_dir
 
-    # 1. private, writable temporary working directory
+    # 1. working directory must exist + be writable. It need NOT itself be
+    #    0700: we require a private `core_scan_dir` separately (below), and
+    #    `find_offset_dynamic` runs inside its own `mkdtemp(..., 0700)`.
     try:
-        st = os.stat(work_dir)
-        mode = st.st_mode & 0o777
-        if mode & 0o077:
-            reasons.append(f"working directory {work_dir!r} is group/other accessible (mode {mode:o}); "
-                           "need a private 0700 directory")
+        os.stat(work_dir)
+        if not os.access(work_dir, os.W_OK):
+            reasons.append(f"working directory {work_dir!r} is not writable")
     except Exception as exc:
         reasons.append(f"cannot stat working directory {work_dir!r}: {exc}")
 
@@ -157,8 +157,8 @@ def _dynamic_environment_safe(work_dir=None, core_scan_dir=None):
             elif not os.access(dest, os.X_OK):
                 reasons.append(f"core_pattern destination {dest!r} is not traversable")
         else:
-            # relative name -> cores land in the process CWD; require private dir
-            if mode_writable_private(work_dir) is False:
+            # relative name -> cores land in the process CWD; require private `core_scan_dir`
+            if mode_writable_private(core_scan_dir) is False:
                 reasons.append("relative core_pattern writes cores into the working directory, which "
                                "is not verified private")
 
@@ -1280,14 +1280,23 @@ def find_offset_dynamic(path, elf, timeout=5, pattern_lens=(300, 600, 1500, 4000
     except ImportError:
         return None, "pwntools not available"
 
-    safe, reasons = _dynamic_environment_safe()
+    # controlled private temporary working directory for cores (0700)
+    work = tempfile.mkdtemp(prefix="battar-dyn-")
+    try:
+        os.chmod(work, 0o700)
+    except Exception:
+        pass
+
+    # `_dynamic_environment_safe` is checked against the PRIVATE `work` dir,
+    # not the shared `tempfile.gettempdir()` (e.g. `/tmp` `1777`), which would
+    # incorrectly refuse safe execution.
+    safe, reasons = _dynamic_environment_safe(work_dir=work, core_scan_dir=work)
     if not safe:
+        _cleanup_dir(work)
         return None, "dynamic execution refused; environment not safe: " + "; ".join(reasons)
 
     _apply_dynamic_resource_limits()  # Linux rlimits; no-op on Windows; never claims sandbox
 
-    # controlled temporary working directory for cores
-    work = tempfile.mkdtemp(prefix="battar-dyn-")
     prev_cwd = os.getcwd()
     prev_authorized = _DYNAMIC_AUTHORIZED
     _DYNAMIC_AUTHORIZED = True
@@ -1703,27 +1712,26 @@ def show_exploit_helper(path, elf, args, summary=None):
                               status="refused", reason=f"missing {DYNAMIC_EXECUTION_FLAG}",
                               authorized_by=None)
         else:
-            safe, reasons = _dynamic_environment_safe()
-            if not safe:
-                print(f"\n  {C.YELLOW}[!] --auto-offset + {DYNAMIC_EXECUTION_FLAG}: refusing dynamic "
-                      f"execution; environment not safe: {'; '.join(reasons)}. Static analysis continues.{C.RESET}")
-                _record_execution(summary, requested=True, allowed=False, performed=False,
-                                  status="refused", reason="unsafe environment: " + "; ".join(reasons))
-            elif not _confirm_dynamic_tty(f"--auto-offset will EXECUTE {os.path.basename(path)} locally "
-                                          f"with a cyclic pattern. Continue?"):
+            _dynamic_permitted_now = False
+            _confirm = _confirm_dynamic_tty(f"--auto-offset will EXECUTE {os.path.basename(path)} locally "
+                                            f"with a cyclic pattern. Continue?")
+            if not _confirm:
                 print(f"\n  {C.YELLOW}[!] dynamic execution not confirmed (TTY 'yes' required). "
                       f"Skipping; static analysis continues.{C.RESET}")
                 _record_execution(summary, requested=True, allowed=False, performed=False,
                                   status="refused", reason="TTY confirmation not given")
             else:
-                _dynamic_permitted_now = True
-                print(f"\n  {C.YELLOW}[!] dynamic execution AUTHORIZED; running the target locally "
-                      f"with a cyclic pattern (timeout {args.auto_offset_timeout}s)...{C.RESET}")
-                _DYNAMIC_AUTHORIZED = True
+                print(f"\n  {C.YELLOW}[!] dynamic execution requested; checking environment...{C.RESET}")
                 offset_value, msg = find_offset_dynamic(
                     path, elf, timeout=args.auto_offset_timeout, dynamic_authorized=True)
-                _record_execution(summary, requested=True, allowed=True, performed=True,
-                                  status="succeeded" if offset_value is not None else "failed",
+                # `_dynamic_environment_safe(work)` was applied inside find_offset_dynamic;
+                # `performed` is True only if we got here without a `refused` result.
+                refused = isinstance(msg, str) and msg.startswith("dynamic execution refused")
+                _dynamic_permitted_now = not refused and _DYNAMIC_AUTHORIZED is False
+                _record_execution(summary, requested=True, allowed=not refused,
+                                  performed=not refused,
+                                  status="succeeded" if (not refused and offset_value is not None)
+                                         else ("refused" if refused else "failed"),
                                   command=[path], cleaned_up=True, reason=msg)
                 if offset_value is not None:
                     print(f"  {C.GREEN}[+] Detected OFFSET = {offset_value} ({msg}){C.RESET}")
