@@ -78,7 +78,7 @@ def _comparable(report: dict) -> dict:
 
 
 def test_baseline_was_captured_from_unmodified_battar():
-    """The recorded provenance hash must equal battar.py's current hash."""
+    """The active M2 baseline hash matches current battar.py; M0 evidence is preserved verbatim."""
     import hashlib
 
     digest = hashlib.sha256((TESTS.parent / "battar.py").read_bytes()).hexdigest()
@@ -86,6 +86,16 @@ def test_baseline_was_captured_from_unmodified_battar():
         "baseline was captured from a different battar.py; regenerate with "
         "python scripts/capture_baseline.py"
     )
+
+
+def test_m0_baseline_preserved_verbatim():
+    """The original M0 baseline (unmodified battar.py sha256=1f001bc5...c8724) is kept as evidence."""
+    m0 = json.loads((GOLDEN / "baseline.m0.json").read_text(encoding="utf-8"))
+    assert m0["provenance"]["battar_sha256"] == (
+        "1f001bc5175917bff03c27ad65397a0763f6c232929dd32bcb68f39f294c8724"
+    )
+    # M0 captured an unmodified battar.py; M2 preserves it untouched.
+    assert (GOLDEN / "baseline.m0.json").is_file()
 
 
 def test_baseline_records_no_external_tool_environment():
@@ -209,7 +219,8 @@ def test_help_exits_zero(run_cli):
     assert result.returncode == 0
     assert "usage:" in result.stdout
     for flag in ("--section", "--all", "--limit", "--min-len",
-                 "--auto-offset", "--auto-offset-timeout", "--json"):
+                 "--auto-offset", "--auto-offset-timeout", "--json",
+                 "--allow-target-execution"):
         assert flag in result.stdout
     assert result.guard_log == []
 
@@ -219,19 +230,26 @@ def test_help_exits_zero(run_cli):
 # ---------------------------------------------------------------------------
 
 
-def test_known_defect_any_system_exit_reported_as_unsupported_format(run_cli):
-    """KNOWN DEFECT pinned at M0 (not fixed here).
+def test_m2_error_classification_no_longer_collapses_everything(run_cli):
+    """M2 FIXED the M0 defect: distinct causes no longer share one message.
 
-    ``main()`` maps *any* truthy ``SystemExit`` to
-    ``{"error": "unsupported format ..."}`` -- a missing parser, a broken
-    pwntools/pefile install, or a malformed file all produce the same
-    message as a genuinely unsupported format. Scheduled to be split in M2.
+    `unknown`/`empty` -> unsupported_format; truncated ELF -> malformed_binary;
+    truncated PE -> malformed_binary. Same `error` string key as legacy, plus
+    `error_type`/`error_code`, and no generic re-labelling of unrelated
+    failures as "unsupported format".
     """
-    outcomes = [
-        run_cli("--json", FIXTURES / "malformed" / name).stdout.strip()
-        for name in ("unknown.bin", "elf_truncated.elf", "mz_only.exe", "empty.bin")
-    ]
-    assert outcomes == [outcomes[0]] * len(outcomes)
-    assert json.loads(outcomes[0]) == {
-        "error": "unsupported format — only ELF and PE (exe) are supported"
-    }
+    unsupported = json.loads(run_cli("--json", FIXTURES / "malformed" / "unknown.bin").stdout.strip())
+    empty = json.loads(run_cli("--json", FIXTURES / "malformed" / "empty.bin").stdout.strip())
+    truncated_elf = json.loads(run_cli("--json", FIXTURES / "malformed" / "elf_truncated.elf").stdout.strip())
+    truncated_pe = json.loads(run_cli("--json", FIXTURES / "malformed" / "mz_only.exe").stdout.strip())
+
+    assert unsupported["error_type"] == "unsupported_format"
+    assert empty["error_type"] == "unsupported_format"
+    assert truncated_elf["error_type"] == "malformed_binary"
+    assert truncated_pe["error_type"] == "malformed_binary"
+    assert truncated_elf["error_code"] == "MALFORMED_BINARY"
+    assert truncated_pe["error_code"] == "MALFORMED_BINARY"
+    # no longer identical to an unsupported-format error
+    assert truncated_elf != unsupported
+    # `error` remains a string (legacy-compatible key)
+    assert isinstance(truncated_elf["error"], str)

@@ -1,0 +1,1055 @@
+{
+  "cli": {
+    "elf64_basic_narrow": {
+      "anchors": [
+        {
+          "line": "battar \u2014 elf64_basic.elf",
+          "marker": "battar \u2014"
+        },
+        {
+          "line": " FILE INFO",
+          "marker": "FILE INFO"
+        },
+        {
+          "line": " PROTECTIONS (checksec)",
+          "marker": "PROTECTIONS (checksec)"
+        },
+        {
+          "line": "  NX                    Enabled",
+          "marker": "NX"
+        },
+        {
+          "line": "  PIE                   Disabled",
+          "marker": "PIE"
+        },
+        {
+          "line": "  Canary                Disabled",
+          "marker": "Canary"
+        },
+        {
+          "line": "  RELRO                 Partial",
+          "marker": "RELRO"
+        },
+        {
+          "line": "  Stripped              No",
+          "marker": "Stripped"
+        },
+        {
+          "line": " ENTROPY",
+          "marker": "ENTROPY"
+        },
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": " DANGEROUS FUNCTIONS",
+          "marker": "DANGEROUS FUNCTIONS"
+        },
+        {
+          "line": " INTERESTING STRINGS",
+          "marker": "INTERESTING STRINGS"
+        },
+        {
+          "line": " FUNCTIONS",
+          "marker": "FUNCTIONS"
+        },
+        {
+          "line": " RISK SUMMARY",
+          "marker": "RISK SUMMARY"
+        },
+        {
+          "line": "  Overall verdict   [ MEDIUM RISK ]",
+          "marker": "Overall verdict"
+        },
+        {
+          "line": "[+] Recon completed.",
+          "marker": "Recon completed."
+        }
+      ],
+      "args": [
+        "--section",
+        "entropy",
+        "packer",
+        "dangerous",
+        "interesting",
+        "functions"
+      ],
+      "fixture": "elf64_basic.elf",
+      "returncode": 0,
+      "stdout_file": "cli/elf64_basic_narrow.txt"
+    },
+    "elf64_hardened_narrow": {
+      "anchors": [
+        {
+          "line": " PROTECTIONS (checksec)",
+          "marker": "PROTECTIONS (checksec)"
+        },
+        {
+          "line": "  Canary                Enabled",
+          "marker": "Canary"
+        },
+        {
+          "line": "  RELRO                 Full",
+          "marker": "RELRO"
+        },
+        {
+          "line": " ENTROPY",
+          "marker": "ENTROPY"
+        },
+        {
+          "line": "  Overall verdict   [ LOW RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "entropy",
+        "packer",
+        "dangerous"
+      ],
+      "fixture": "elf64_hardened.elf",
+      "returncode": 0,
+      "stdout_file": "cli/elf64_hardened_narrow.txt"
+    },
+    "elf64_noshdr_narrow": {
+      "anchors": [
+        {
+          "line": " PROTECTIONS (checksec)",
+          "marker": "PROTECTIONS (checksec)"
+        },
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": "  Overall verdict   [ HIGH RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "packer",
+        "entropy"
+      ],
+      "fixture": "elf64_noshdr.elf",
+      "returncode": 0,
+      "stdout_file": "cli/elf64_noshdr_narrow.txt"
+    },
+    "elf64_packed_like_narrow": {
+      "anchors": [
+        {
+          "line": " ENTROPY",
+          "marker": "ENTROPY"
+        },
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": "  Packer/Protector    Unknown  (10% confidence, heuristic)",
+          "marker": "Packer/Protector"
+        },
+        {
+          "line": "  Overall verdict   [ HIGH RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "entropy",
+        "packer"
+      ],
+      "fixture": "elf64_packed_like.elf",
+      "returncode": 0,
+      "stdout_file": "cli/elf64_packed_like_narrow.txt"
+    },
+    "pe64_basic_narrow": {
+      "anchors": [
+        {
+          "line": " PROTECTIONS (PE)",
+          "marker": "PROTECTIONS (PE)"
+        },
+        {
+          "line": "  ASLR (Dynamic Base)       Disabled",
+          "marker": "ASLR (Dynamic Base)"
+        },
+        {
+          "line": "  DEP/NX                    Disabled",
+          "marker": "DEP/NX"
+        },
+        {
+          "line": "  CFG (Control Flow Guard)  Disabled",
+          "marker": "CFG (Control Flow Guard)"
+        },
+        {
+          "line": " ENTROPY",
+          "marker": "ENTROPY"
+        },
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": " DANGEROUS FUNCTIONS",
+          "marker": "DANGEROUS FUNCTIONS"
+        },
+        {
+          "line": " EXPORTS",
+          "marker": "EXPORTS"
+        },
+        {
+          "line": "  Overall verdict   [ HIGH RISK ]",
+          "marker": "Overall verdict"
+        },
+        {
+          "line": "[+] Recon completed.",
+          "marker": "Recon completed."
+        }
+      ],
+      "args": [
+        "--section",
+        "entropy",
+        "packer",
+        "dangerous",
+        "exports"
+      ],
+      "fixture": "pe64_basic.exe",
+      "returncode": 0,
+      "stdout_file": "cli/pe64_basic_narrow.txt"
+    },
+    "pe64_dotnet_narrow": {
+      "anchors": [
+        {
+          "line": " PROTECTIONS (PE)",
+          "marker": "PROTECTIONS (PE)"
+        },
+        {
+          "line": "     \u2514\u2500 Skipping low-import-count packer heuristic \u2014 this is a .NET/CLR binary (normal CLR exes import only _CorExeMain)",
+          "marker": ".NET/CLR"
+        },
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": "  Overall verdict   [ HIGH RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "packer"
+      ],
+      "fixture": "pe64_dotnet.exe",
+      "returncode": 0,
+      "stdout_file": "cli/pe64_dotnet_narrow.txt"
+    },
+    "pe64_hardened_narrow": {
+      "anchors": [
+        {
+          "line": " PROTECTIONS (PE)",
+          "marker": "PROTECTIONS (PE)"
+        },
+        {
+          "line": "  ASLR (Dynamic Base)       Enabled",
+          "marker": "ASLR (Dynamic Base)"
+        },
+        {
+          "line": "  CFG (Control Flow Guard)  Enabled",
+          "marker": "CFG (Control Flow Guard)"
+        },
+        {
+          "line": "  Overall verdict   [ LOW RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "entropy",
+        "packer"
+      ],
+      "fixture": "pe64_hardened.exe",
+      "returncode": 0,
+      "stdout_file": "cli/pe64_hardened_narrow.txt"
+    },
+    "pe64_rsrc_narrow": {
+      "anchors": [
+        {
+          "line": " PACKER DETECTION",
+          "marker": "PACKER DETECTION"
+        },
+        {
+          "line": "  [MEDIUM]       Resource 'RT_RCDATA' (2,048 bytes) has entropy 7.91/8.0 \u2014 unusual for this resource type (icons/bitmaps aside)",
+          "marker": "RT_RCDATA"
+        },
+        {
+          "line": "  Overall verdict   [ MEDIUM RISK ]",
+          "marker": "Overall verdict"
+        }
+      ],
+      "args": [
+        "--section",
+        "packer"
+      ],
+      "fixture": "pe64_rsrc.exe",
+      "returncode": 0,
+      "stdout_file": "cli/pe64_rsrc_narrow.txt"
+    }
+  },
+  "errors": {
+    "bad_limit": {
+      "args": [
+        "x",
+        "--limit",
+        "-1"
+      ],
+      "returncode": 2,
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --limit: must be >= 0, got -1\n",
+      "stdout": ""
+    },
+    "bad_min_len": {
+      "args": [
+        "x",
+        "--min-len",
+        "0"
+      ],
+      "returncode": 2,
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --min-len: must be >= 1, got 0\n",
+      "stdout": ""
+    },
+    "bad_section": {
+      "args": [
+        "x",
+        "--section",
+        "nope"
+      ],
+      "returncode": 2,
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets)\n",
+      "stdout": ""
+    },
+    "empty_json": {
+      "args": [
+        "--json",
+        "<FIXTURES>/malformed/empty.bin"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+    },
+    "missing_file_json": {
+      "args": [
+        "--json",
+        "<FIXTURES>/no-such-file.bin"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "{\n  \"error\": \"file not found: <PATH>\"\n}\n"
+    },
+    "missing_file_text": {
+      "args": [
+        "<FIXTURES>/no-such-file.bin"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "\n\u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551  \u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2551  \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551\n\u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d   \u255a\u2550\u255d      \u255a\u2550\u255d   \u255a\u2550\u255d  \u255a\u2550\u255d\u255a\u2550\u255d  \u255a\u2550\u255d\n        Battar \u2014 \u0628\u062a\u0651\u0627\u0631 \u2014 red-core toolkit\n\n[!] File not found: <FIXTURES>\\no-such-file.bin\n"
+    },
+    "mz_only_json": {
+      "args": [
+        "--json",
+        "<FIXTURES>/malformed/mz_only.exe"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+    },
+    "mz_only_text": {
+      "args": [
+        "<FIXTURES>/malformed/mz_only.exe"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "\n\u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551  \u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2551  \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551\n\u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d   \u255a\u2550\u255d      \u255a\u2550\u255d   \u255a\u2550\u255d  \u255a\u2550\u255d\u255a\u2550\u255d  \u255a\u2550\u255d\n        Battar \u2014 \u0628\u062a\u0651\u0627\u0631 \u2014 red-core toolkit\n\nbattar \u2014 mz_only.exe\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n FILE INFO\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n  Type                  [!] 'file' utility not found on this system\n  Size                  128 bytes (0.1 KB)\n  Path                  <FIXTURES>\\malformed\\mz_only.exe\n[!] Failed to load binary as PE: 'Invalid NT Headers signature.'\n"
+    },
+    "no_args": {
+      "args": [],
+      "returncode": 2,
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: the following arguments are required: binary\n",
+      "stdout": ""
+    },
+    "truncated_elf_json": {
+      "args": [
+        "--json",
+        "<FIXTURES>/malformed/elf_truncated.elf"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+    },
+    "truncated_elf_text": {
+      "args": [
+        "<FIXTURES>/malformed/elf_truncated.elf"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "\n\u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551  \u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2551  \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551\n\u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d   \u255a\u2550\u255d      \u255a\u2550\u255d   \u255a\u2550\u255d  \u255a\u2550\u255d\u255a\u2550\u255d  \u255a\u2550\u255d\n        Battar \u2014 \u0628\u062a\u0651\u0627\u0631 \u2014 red-core toolkit\n\nbattar \u2014 elf_truncated.elf\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n FILE INFO\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n  Type                  [!] 'file' utility not found on this system\n  Size                  100 bytes (0.1 KB)\n  Path                  <FIXTURES>\\malformed\\elf_truncated.elf\n[!] Failed to load binary as ELF: expected 8, found 4\n"
+    },
+    "unknown_format_json": {
+      "args": [
+        "--json",
+        "<FIXTURES>/malformed/unknown.bin"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+    },
+    "unknown_format_text": {
+      "args": [
+        "<FIXTURES>/malformed/unknown.bin"
+      ],
+      "returncode": 1,
+      "stderr": "",
+      "stdout": "\n\u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u255a\u2550\u2550\u2588\u2588\u2554\u2550\u2550\u255d\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\n\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2557\n\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551  \u2588\u2588\u2551   \u2588\u2588\u2551      \u2588\u2588\u2551   \u2588\u2588\u2551  \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551\n\u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d   \u255a\u2550\u255d      \u255a\u2550\u255d   \u255a\u2550\u255d  \u255a\u2550\u255d\u255a\u2550\u255d  \u255a\u2550\u255d\n        Battar \u2014 \u0628\u062a\u0651\u0627\u0631 \u2014 red-core toolkit\n\nbattar \u2014 unknown.bin\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n FILE INFO\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n  Type                  [!] 'file' utility not found on this system\n  Size                  76 bytes (0.1 KB)\n  Path                  <FIXTURES>\\malformed\\unknown.bin\n[!] Unsupported format \u2014 this tool only supports ELF and PE (exe).\n"
+    }
+  },
+  "json": {
+    "elf32_basic.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 3.306709150872598,
+      "exploit": {
+        "description": null,
+        "strategy": null
+      },
+      "file": "elf32_basic.elf",
+      "format": "ELF",
+      "gadgets_found": 12,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": false
+      },
+      "risk": {
+        "score": 5,
+        "verdict": "MEDIUM"
+      }
+    },
+    "elf64_basic.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 2.5677270346292733,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_basic.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": false
+      },
+      "risk": {
+        "score": 6,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_flagchain.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 2.4478452243471485,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_flagchain.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": false
+      },
+      "risk": {
+        "score": 6,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_hardened.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 2.5358539633420816,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_hardened.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": true,
+        "nx": true,
+        "pie": false,
+        "relro": "Full",
+        "stripped": false
+      },
+      "risk": {
+        "score": 3,
+        "verdict": "MEDIUM"
+      }
+    },
+    "elf64_high_entropy.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 7.71101261452055,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_high_entropy.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 1,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 10,
+        "name": "Unknown"
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": false
+      },
+      "risk": {
+        "score": 8,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_noshdr.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 7.775423516712127,
+      "exploit": {
+        "description": null,
+        "strategy": null
+      },
+      "file": "elf64_noshdr.elf",
+      "format": "ELF",
+      "gadgets_found": 0,
+      "interesting_strings": 1,
+      "packer_findings": 1,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 20,
+        "name": "Unknown"
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": true
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_nx_off.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 2.5696151582706777,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_nx_off.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": false,
+        "nx": false,
+        "pie": false,
+        "relro": "None",
+        "stripped": false
+      },
+      "risk": {
+        "score": 8,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_packed_like.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 7.371374489836141,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_packed_like.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 1,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 10,
+        "name": "Unknown"
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": false
+      },
+      "risk": {
+        "score": 8,
+        "verdict": "HIGH"
+      }
+    },
+    "elf64_stripped.elf": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "entropy": 2.6590678285084466,
+      "exploit": {
+        "description": "execve syscall chain (no libc needed)",
+        "strategy": "C"
+      },
+      "file": "elf64_stripped.elf",
+      "format": "ELF",
+      "gadgets_found": 17,
+      "interesting_strings": 1,
+      "packer_findings": 0,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "canary": false,
+        "nx": true,
+        "pie": false,
+        "relro": "Partial",
+        "stripped": true
+      },
+      "risk": {
+        "score": 6,
+        "verdict": "HIGH"
+      }
+    },
+    "pe32_basic.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 0.8702645703193354,
+      "file": "pe32_basic.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 3,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_basic.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 0.8586552017972373,
+      "file": "pe64_basic.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 3,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_dotnet.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": true,
+      "entropy": 0.6668981369699436,
+      "file": "pe64_dotnet.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 2,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_hardened.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 0.8683602077559125,
+      "file": "pe64_hardened.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 3,
+      "packer_verdict": {
+        "band": "NONE",
+        "confidence": 0,
+        "name": null
+      },
+      "protections": {
+        "aslr": true,
+        "cfg": true,
+        "dep": true
+      },
+      "risk": {
+        "score": 3,
+        "verdict": "MEDIUM"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_overlay.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 7.1798387640954955,
+      "file": "pe64_overlay.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 8192,
+      "packer_findings": 4,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 10,
+        "name": "Unknown"
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_packed_like.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 6.745364205905128,
+      "file": "pe64_packed_like.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 5,
+      "packer_verdict": {
+        "band": "MEDIUM",
+        "confidence": 35,
+        "name": "UPX"
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 8,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_rsrc.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 4.458559310743762,
+      "file": "pe64_rsrc.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": true,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 3,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 10,
+        "name": "Unknown"
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 6,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 0
+    },
+    "pe64_tls.exe": {
+      "dangerous_functions": {
+        "count": 0,
+        "highest_severity": null
+      },
+      "dotnet": false,
+      "entropy": 0.6675888986795416,
+      "file": "pe64_tls.exe",
+      "format": "PE",
+      "has_signature": false,
+      "has_versioninfo": false,
+      "interesting_strings": 2,
+      "overlay_size": 0,
+      "packer_findings": 4,
+      "packer_verdict": {
+        "band": "LOW",
+        "confidence": 10,
+        "name": "Unknown"
+      },
+      "protections": {
+        "aslr": false,
+        "cfg": false,
+        "dep": false
+      },
+      "risk": {
+        "score": 7,
+        "verdict": "HIGH"
+      },
+      "tls_callbacks": 2
+    }
+  },
+  "json_keys": {
+    "ELF": [
+      "dangerous_functions",
+      "entropy",
+      "exploit",
+      "file",
+      "format",
+      "gadgets_found",
+      "interesting_strings",
+      "packer_findings",
+      "packer_verdict",
+      "protections",
+      "risk"
+    ],
+    "PE": [
+      "dangerous_functions",
+      "dotnet",
+      "entropy",
+      "file",
+      "format",
+      "has_signature",
+      "has_versioninfo",
+      "interesting_strings",
+      "overlay_size",
+      "packer_findings",
+      "packer_verdict",
+      "protections",
+      "risk",
+      "tls_callbacks"
+    ]
+  },
+  "note": "Characterization baseline for the unmodified battar.py at M0. Regenerate with: python scripts/capture_baseline.py",
+  "provenance": {
+    "battar_sha256": "1f001bc5175917bff03c27ad65397a0763f6c232929dd32bcb68f39f294c8724",
+    "fixture_manifest_sha256": "1fd6dfa2c979318df294c7a3d1c44c2d0a345cb892cbbb6a935ca3ad24fb825f",
+    "pefile": "2024.8.26",
+    "pwntools": "4.15.1",
+    "python": "3.14.3"
+  },
+  "risk": {
+    "elf32_basic.elf": {
+      "score": 5,
+      "verdict": "MEDIUM"
+    },
+    "elf64_basic.elf": {
+      "score": 6,
+      "verdict": "HIGH"
+    },
+    "elf64_flagchain.elf": {
+      "score": 6,
+      "verdict": "HIGH"
+    },
+    "elf64_hardened.elf": {
+      "score": 3,
+      "verdict": "MEDIUM"
+    },
+    "elf64_high_entropy.elf": {
+      "score": 8,
+      "verdict": "HIGH"
+    },
+    "elf64_noshdr.elf": {
+      "score": 7,
+      "verdict": "HIGH"
+    },
+    "elf64_nx_off.elf": {
+      "score": 8,
+      "verdict": "HIGH"
+    },
+    "elf64_packed_like.elf": {
+      "score": 8,
+      "verdict": "HIGH"
+    },
+    "elf64_stripped.elf": {
+      "score": 6,
+      "verdict": "HIGH"
+    },
+    "pe32_basic.exe": {
+      "score": 7,
+      "verdict": "HIGH"
+    },
+    "pe64_basic.exe": {
+      "score": 7,
+      "verdict": "HIGH"
+    },
+    "pe64_dotnet.exe": {
+      "score": 7,
+      "verdict": "HIGH"
+    },
+    "pe64_hardened.exe": {
+      "score": 3,
+      "verdict": "MEDIUM"
+    },
+    "pe64_overlay.exe": {
+      "score": 7,
+      "verdict": "HIGH"
+    },
+    "pe64_packed_like.exe": {
+      "score": 8,
+      "verdict": "HIGH"
+    },
+    "pe64_rsrc.exe": {
+      "score": 6,
+      "verdict": "HIGH"
+    },
+    "pe64_tls.exe": {
+      "score": 7,
+      "verdict": "HIGH"
+    }
+  },
+  "schema": 1
+}

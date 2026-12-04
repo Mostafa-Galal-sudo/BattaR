@@ -18,11 +18,201 @@ import io
 import tempfile
 import contextlib
 import argparse
+import platform
 import subprocess
 import shutil
 from pathlib import Path
 from collections import Counter
 from datetime import datetime, timezone
+
+
+# ───────────────────────── M2: dynamic-execution policy ─────────────────────
+#
+# Static analysis NEVER executes the analyzed target. The only path that may
+# run target-derived code is an explicitly authorized dynamic-analysis step.
+# Ordinary analysis cannot reach it; nothing here is a sandbox.
+
+# Structured error hierarchy (M2). All are catchable; never mapped to a generic
+# "unsupported format".
+class BattaRError(Exception):
+    """Base class for BattaR errors."""
+
+class UnsupportedFormatError(BattaRError):
+    """Input is not an ELF/PE BattaR can analyze."""
+
+class MalformedBinaryError(BattaRError):
+    """Input claims a format but its structure is corrupt."""
+
+class MissingDependencyError(BattaRError):
+    """A required parser/library is not installed."""
+
+class AnalysisError(BattaRError):
+    """A non-fatal analysis stage failed."""
+
+class IntegrationError(BattaRError):
+    """An optional external tool failed (static analysis continues)."""
+
+class DynamicExecutionRefused(BattaRError):
+    """Dynamic execution was requested but safety policy was not satisfied."""
+
+class BattaRFileNotFound(BattaRError):
+    """Input file does not exist."""
+
+class BattaRPermissionError(BattaRError):
+    """Reading the input was denied."""
+
+
+# Explicit opt-in only. No environment-variable or legacy bypass exists.
+_DYNAMIC_POLICY_VERSION = "m2.1"
+_DYNAMIC_AUTHORIZED = False
+DYNAMIC_EXECUTION_FLAG = "--allow-target-execution"
+
+
+def _require_execution():
+    """Hard backstop called immediately before ANY spawn of target-derived code."""
+    if not _DYNAMIC_AUTHORIZED:
+        raise DynamicExecutionRefused(
+            "dynamic execution refused: explicit authorization "
+            f"({DYNAMIC_EXECUTION_FLAG} + TTY confirmation + verified safe "
+            "environment) is required; static analysis never runs the target"
+        )
+
+
+def _is_windows():
+    return os.name == "nt" or platform.system().lower().startswith("win")
+
+
+def _dynamic_permitted(args):
+    """True only if the explicit flag was passed. Nothing else grants authorization."""
+    return bool(getattr(args, "allow_target_execution", False))
+
+
+def _confirm_dynamic_tty(message):
+    """Interactive runs require a TTY 'yes'; non-interactive runs rely on the flag alone."""
+    if not sys.stdin.isatty():
+        return True  # non-interactive: explicit flag is sufficient (already checked)
+    try:
+        answer = input(f"  {message} [y/N] ").strip().lower()
+    except Exception:
+        return False
+    return answer in ("y", "yes")
+
+
+def _read_text_file(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except Exception:
+        return None
+
+
+def _dynamic_environment_safe(work_dir=None, core_scan_dir=None):
+    """Best-effort verification that dynamic execution can be constrained.
+
+    Returns (safe: bool, reasons: list[str]). A temporary directory is NOT a
+    sandbox; `sandboxed` is always False. This does not verify a real
+    isolation boundary, so even on Linux it only checks that core dumps can't
+    silently land somewhere unwritable and can't exfiltrate to a piped handler.
+
+    On Windows, returns False: we cannot establish Linux-style resource
+    limits + core-pattern + private-temp guarantees, so dynamic execution is
+    refused. (See docs/security.)
+    """
+    reasons = []
+
+    if _is_windows():
+        reasons.append("Windows: cannot establish POSIX resource limits + "
+                       "core-pattern handling; refusing dynamic execution")
+        return False, reasons
+
+    # --- Linux ---
+    work_dir = work_dir or tempfile.gettempdir()
+    core_scan_dir = core_scan_dir or work_dir
+
+    # 1. private, writable temporary working directory
+    try:
+        st = os.stat(work_dir)
+        mode = st.st_mode & 0o777
+        if mode & 0o077:
+            reasons.append(f"working directory {work_dir!r} is group/other accessible (mode {mode:o}); "
+                           "need a private 0700 directory")
+    except Exception as exc:
+        reasons.append(f"cannot stat working directory {work_dir!r}: {exc}")
+
+    # 2. core_pattern destination
+    core_pattern = _read_text_file("/proc/sys/kernel/core_pattern")
+    if core_pattern is None:
+        reasons.append("cannot read /proc/sys/kernel/core_pattern; cannot establish core dump destination")
+    else:
+        pattern = core_pattern.strip()
+        if pattern.startswith("|"):
+            reasons.append(f"core_pattern pipes cores to a handler ({pattern!r}); cannot verify "
+                           "no target-derived data is exfiltrated / no secondary process runs")
+        elif pattern.startswith("/"):
+            dest = pattern.split("%")[0].rsplit("/", 1)[0] or "/"
+            if not os.path.isdir(dest):
+                reasons.append(f"core_pattern writes to {dest!r} which is not an existing directory")
+            elif not os.access(dest, os.W_OK):
+                reasons.append(f"core_pattern destination {dest!r} is not writable; cannot establish safe core handling")
+            elif not os.access(dest, os.X_OK):
+                reasons.append(f"core_pattern destination {dest!r} is not traversable")
+        else:
+            # relative name -> cores land in the process CWD; require private dir
+            if mode_writable_private(work_dir) is False:
+                reasons.append("relative core_pattern writes cores into the working directory, which "
+                               "is not verified private")
+
+    # 3. resource limits (must be able to read + we set our own in execution)
+    try:
+        import resource
+
+        for name in ("RLIMIT_CORE", "RLIMIT_FSIZE", "RLIMIT_CPU", "RLIMIT_AS", "RLIMIT_NOFILE"):
+            try:
+                soft, hard = resource.getrlimit(getattr(resource, name))
+                _ = soft, hard
+            except Exception as exc:
+                reasons.append(f"cannot read {name}: {exc}")
+    except ImportError:
+        reasons.append("POSIX `resource` module unavailable; cannot enforce rlimits")
+
+    safe = not reasons
+    return safe, reasons
+
+
+def mode_writable_private(path):
+    """True if `path` exists, is writable, and has no group/other access."""
+    try:
+        st = os.stat(path)
+        return os.access(path, os.W_OK) and not (st.st_mode & 0o077)
+    except Exception:
+        return False
+
+
+def _record_execution(summary, **fields):
+    """Append an explicit, auditable execution record (no secrets)."""
+    record = {
+        "requested": fields.pop("requested", True),
+        "allowed": fields.pop("allowed", False),
+        "performed": fields.pop("performed", False),
+        "status": fields.pop("status", "not_requested"),
+        "reason": fields.pop("reason", None),
+        "command": [str(c) for c in fields.pop("command", [])],
+        "cwd": fields.pop("cwd", None),
+        "authorized_by": fields.pop("authorized_by", None),
+        "ttl_confirmation": fields.pop("ttl_confirmation", False),
+        "pid": fields.pop("pid", None),
+        "returncode": fields.pop("returncode", None),
+        "timed_out": fields.pop("timed_out", False),
+        "duration_seconds": fields.pop("duration_seconds", None),
+        "created_files": fields.pop("created_files", []),
+        "cleaned_up": fields.pop("cleaned_up", False),
+        "sandboxed": False,  # never claim isolation
+        "policy_version": _DYNAMIC_POLICY_VERSION,
+    }
+    record.update(fields)
+    if summary is not None:
+        summary.setdefault("execution_records", []).append(record)
+    return record
 
 
 class C:
@@ -977,6 +1167,7 @@ def _attempt_offset_once(elf, pattern_len, timeout):
     and inspect the corefile. Returns (offset_or_None, message, signal_or_None)."""
     from pwn import process, cyclic, cyclic_find
 
+    _require_execution()  # M2 hard backstop: never spawn target without full authorization
     p = None
     try:
         p = process(elf.path, stderr=subprocess.STDOUT)
@@ -1073,43 +1264,115 @@ def _attempt_offset_once(elf, pattern_len, timeout):
                 pass
 
 
-def find_offset_dynamic(path, elf, timeout=5, pattern_lens=(300, 600, 1500, 4000)):
+def find_offset_dynamic(path, elf, timeout=5, pattern_lens=(300, 600, 1500, 4000), dynamic_authorized=False):
     """Actually run the target locally with De Bruijn cyclic patterns (trying
     progressively longer ones if needed), let it crash, then read the
     corefile to compute the exact overflow offset.
+
+    M2: this is a DYNAMIC operation. It refuses unless `dynamic_authorized`
+    is True AND `_dynamic_environment_safe()` passes. It never runs otherwise.
     Returns (offset_or_None, message)."""
+    global _DYNAMIC_AUTHORIZED
+    _require_execution_safe_refusal(dynamic_authorized)
+
     try:
         from pwn import context
     except ImportError:
         return None, "pwntools not available"
 
+    safe, reasons = _dynamic_environment_safe()
+    if not safe:
+        return None, "dynamic execution refused; environment not safe: " + "; ".join(reasons)
+
+    _apply_dynamic_resource_limits()  # Linux rlimits; no-op on Windows; never claims sandbox
+
+    # controlled temporary working directory for cores
+    work = tempfile.mkdtemp(prefix="battar-dyn-")
+    prev_cwd = os.getcwd()
+    prev_authorized = _DYNAMIC_AUTHORIZED
+    _DYNAMIC_AUTHORIZED = True
     try:
         context.clear()
         context.arch = "amd64" if elf.bits == 64 else "i386"
         context.bits = elf.bits
         context.log_level = "critical"
     except Exception as e:
+        _DYNAMIC_AUTHORIZED = prev_authorized
+        _cleanup_dir(work)
         return None, f"couldn't set up pwntools context: {e}"
 
     saw_abort_msg = None
     last_msg = "no attempts made"
-    for pattern_len in pattern_lens:
+    try:
+        os.chdir(work)
+        for pattern_len in pattern_lens:
+            try:
+                offset, msg, sig = _attempt_offset_once(elf, pattern_len, timeout)
+            except Exception as e:
+                last_msg = f"dynamic test failed: {e}"
+                continue
+
+            if offset is not None:
+                return offset, f"{msg} (pattern length {pattern_len})"
+
+            if sig == 6:
+                saw_abort_msg = msg
+            last_msg = msg
+    finally:
+        _DYNAMIC_AUTHORIZED = prev_authorized
         try:
-            offset, msg, sig = _attempt_offset_once(elf, pattern_len, timeout)
-        except Exception as e:
-            last_msg = f"dynamic test failed: {e}"
-            continue
-
-        if offset is not None:
-            return offset, f"{msg} (pattern length {pattern_len})"
-
-        if sig == 6:  # SIGABRT — _attempt_offset_once already worked out *why*
-            saw_abort_msg = msg
-        last_msg = msg
+            os.chdir(prev_cwd)
+        except Exception:
+            pass
+        _cleanup_dir(work)
 
     if saw_abort_msg:
         return None, saw_abort_msg
     return None, f"gave up after trying pattern lengths {list(pattern_lens)}: {last_msg}"
+
+
+def _require_execution_safe_refusal(dynamic_authorized):
+    """Refuse unless caller explicitly authorized AND environment is checked later."""
+    if not dynamic_authorized or not _DYNAMIC_AUTHORIZED:
+        # _DYNAMIC_AUTHORIZED is set inside find_offset_dynamic only; callers
+        # must have passed dynamic_authorized=True.
+        if not dynamic_authorized:
+            raise DynamicExecutionRefused(
+                "find_offset_dynamic refused: dynamic_authorized=True required"
+            )
+
+
+def _apply_dynamic_resource_limits():
+    """Best-effort POSIX rlimits for a dynamic run (Linux only). Never claims sandboxing."""
+    if _is_windows():
+        return
+    try:
+        import resource
+
+        limits = {
+            "RLIMIT_CORE": 16 * 1024 * 1024,  # bounded core size; destination verified separately
+            "RLIMIT_FSIZE": 16 * 1024 * 1024,
+            "RLIMIT_CPU": 60,
+            "RLIMIT_AS": 2 * 1024 * 1024 * 1024,
+            "RLIMIT_NOFILE": 256,
+            "RLIMIT_NPROC": 256,
+        }
+        for name, value in limits.items():
+            try:
+                which = getattr(resource, name)
+                resource.setrlimit(which, (value, value))
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _cleanup_dir(path):
+    """Remove a temp working directory (best-effort), including core files."""
+    try:
+        shutil.rmtree(path, ignore_errors=True)
+    except Exception:
+        pass
 
 
 def _recv_and_check_marker(p, marker, timeout=3):
@@ -1168,7 +1431,7 @@ def verify_strategy_a(elf, offset, binsh_addr, system_addr, pop_rdi_bin, libc, p
 
     p = None
     try:
-        p = process(elf.path, aslr=not need_aslr_off)
+        _require_execution(); p = process(elf.path, aslr=not need_aslr_off)
         if pop_rdi_bin is not None:
             pop_rdi_addr = pop_rdi_bin
         else:
@@ -1222,7 +1485,7 @@ def verify_strategy_b(elf, offset, leak_func, main_addr, pop_rdi_bin, libc, pop_
 
     p = None
     try:
-        p = process(elf.path)
+        _require_execution(); p = process(elf.path)
         base_leak_offset = libc.symbols[leak_func]
         payload1 = (b"A" * offset + p64(pop_rdi_bin) + p64(elf.got[leak_func]) +
                     p64(elf.plt[leak_func]) + p64(main_addr))
@@ -1259,7 +1522,7 @@ def verify_strategy_c(elf, offset, binsh_addr, gadgets, mode="individual"):
 
     p = None
     try:
-        p = process(elf.path)
+        _require_execution(); p = process(elf.path)
         payload = b"A" * offset
         payload += p64(gadgets["pop rax; ret"]) + p64(59)
         if mode == "combined":
@@ -1305,7 +1568,7 @@ def verify_strategy_d(elf, offset, flag_addr, bss_addr, syscall_ret, gadgets, mo
     p = None
     try:
         target_dir = os.path.dirname(os.path.abspath(elf.path)) or "."
-        p = process(elf.path, cwd=target_dir)
+        _require_execution(); p = process(elf.path, cwd=target_dir)
         payload = b"A" * offset
         payload = emit(payload, 2, flag_addr, 0, 0)          # open(flag, O_RDONLY)
         payload = emit(payload, 0, 3, bss_addr, 0x200)       # read(3, buf, 0x200)
@@ -1364,7 +1627,12 @@ def verify_with_alignment_retry(verify_fn, *args, ret_gadget=None, **kwargs):
 
 
 def show_exploit_helper(path, elf, args, summary=None):
+    global _DYNAMIC_AUTHORIZED
     banner("EXPLOIT HELPER (ret2libc / ret2system)")
+
+    # M2: compute authorization ONCE. Static analysis is unaffected.
+    _dynamic_permitted_flag = _dynamic_permitted(args)
+    prev_authorized = _DYNAMIC_AUTHORIZED
 
     plt = elf.plt
     symbols = elf.symbols
@@ -1382,10 +1650,11 @@ def show_exploit_helper(path, elf, args, summary=None):
         binsh_addr = None
 
     libc = None
-    try:
-        libc = elf.libc
-    except Exception:
-        libc = None
+    # M2: static analysis must NOT trigger target execution. We no longer call
+    # `elf.libc`/`elf.libs` (pwntools patches shellcode into a copy of the
+    # target and executes it). libc-resolved data is reported as unavailable;
+    # pop_rdi_libc_offset stays None. See docs/execution-path-inventory.
+    # `libc` kept as None for compatibility with generated exploit templates.
 
     text_data, text_base = get_text_section(elf)
     gadget_patterns = GADGET_PATTERNS_64 if bits == 64 else GADGET_PATTERNS_32
@@ -1422,26 +1691,55 @@ def show_exploit_helper(path, elf, args, summary=None):
         note("Stack canary is enabled — you'll need to leak or otherwise bypass it before "
              "a raw offset overwrite like this will work")
 
-    # ── Auto-offset (opt-in, actually runs the target) ──
+    # ── Auto-offset (DYNAMIC; requires explicit authorization + TTY confirmation
+    #    + verified safe environment; --auto-offset alone is insufficient) ──
     offset_value = None
+    _dynamic_permitted_now = False
     if args.auto_offset:
-        print(f"\n  {C.YELLOW}[!] --auto-offset: running the target locally with a cyclic "
-              f"pattern (timeout {args.auto_offset_timeout}s)...{C.RESET}")
-        offset_value, msg = find_offset_dynamic(path, elf, timeout=args.auto_offset_timeout)
-        if offset_value is not None:
-            print(f"  {C.GREEN}[+] Detected OFFSET = {offset_value} ({msg}){C.RESET}")
+        if not _dynamic_permitted_flag:
+            print(f"\n  {C.YELLOW}[!] --auto-offset requested but NOT executed: requires explicit "
+                  f"authorization via {DYNAMIC_EXECUTION_FLAG}. Static analysis continues.{C.RESET}")
+            _record_execution(summary, requested=True, allowed=False, performed=False,
+                              status="refused", reason=f"missing {DYNAMIC_EXECUTION_FLAG}",
+                              authorized_by=None)
         else:
-            print(f"  {C.YELLOW}[!] Could not auto-detect an offset: {msg}{C.RESET}")
+            safe, reasons = _dynamic_environment_safe()
+            if not safe:
+                print(f"\n  {C.YELLOW}[!] --auto-offset + {DYNAMIC_EXECUTION_FLAG}: refusing dynamic "
+                      f"execution; environment not safe: {'; '.join(reasons)}. Static analysis continues.{C.RESET}")
+                _record_execution(summary, requested=True, allowed=False, performed=False,
+                                  status="refused", reason="unsafe environment: " + "; ".join(reasons))
+            elif not _confirm_dynamic_tty(f"--auto-offset will EXECUTE {os.path.basename(path)} locally "
+                                          f"with a cyclic pattern. Continue?"):
+                print(f"\n  {C.YELLOW}[!] dynamic execution not confirmed (TTY 'yes' required). "
+                      f"Skipping; static analysis continues.{C.RESET}")
+                _record_execution(summary, requested=True, allowed=False, performed=False,
+                                  status="refused", reason="TTY confirmation not given")
+            else:
+                _dynamic_permitted_now = True
+                print(f"\n  {C.YELLOW}[!] dynamic execution AUTHORIZED; running the target locally "
+                      f"with a cyclic pattern (timeout {args.auto_offset_timeout}s)...{C.RESET}")
+                _DYNAMIC_AUTHORIZED = True
+                offset_value, msg = find_offset_dynamic(
+                    path, elf, timeout=args.auto_offset_timeout, dynamic_authorized=True)
+                _record_execution(summary, requested=True, allowed=True, performed=True,
+                                  status="succeeded" if offset_value is not None else "failed",
+                                  command=[path], cleaned_up=True, reason=msg)
+                if offset_value is not None:
+                    print(f"  {C.GREEN}[+] Detected OFFSET = {offset_value} ({msg}){C.RESET}")
+                else:
+                    print(f"  {C.YELLOW}[!] Could not auto-detect an offset: {msg}{C.RESET}")
 
     if offset_value is not None:
         offset_line = f"OFFSET = {offset_value}              # auto-detected via --auto-offset"
     else:
         offset_line = "OFFSET = <FILL IN>          # bytes to reach the saved return address (use cyclic())"
         if not args.auto_offset:
-            note("Add --auto-offset to have this tool run the target and detect OFFSET automatically")
+            note("Add --auto-offset + " + DYNAMIC_EXECUTION_FLAG +
+                 " to authorize running the target and detect OFFSET automatically")
 
-    can_verify = args.auto_offset and offset_value is not None
-    if args.auto_offset and offset_value is not None:
+    can_verify = _dynamic_permitted_now and offset_value is not None
+    if _dynamic_permitted_now and offset_value is not None:
         if elf.pie:
             note("Skipping local auto-verify: PIE is enabled (needs an extra base leak this tool "
                  "doesn't automate)")
@@ -1526,6 +1824,7 @@ def show_exploit_helper(path, elf, args, summary=None):
     if strategy is None and not strategy_c_ready and not strategy_d_ready:
         print(f"\n  {C.YELLOW}No clear ret2system/ret2libc/execve path found — this binary may "
               f"need a different technique{C.RESET}")
+        _DYNAMIC_AUTHORIZED = prev_authorized
         return
 
     leak_func = "puts" if have_puts else "printf"
@@ -1821,6 +2120,9 @@ print(p.recvall(timeout=3))
                  f"open/read/write chain — missing syscall-arg gadgets and/or a writable .bss section")
 
 
+
+
+    _DYNAMIC_AUTHORIZED = prev_authorized
 
 
 def find_interesting_strings(rows):
@@ -2204,17 +2506,19 @@ def show_strings(rows, args):
 def analyze_elf(path, sections, args, summary):
     try:
         from pwn import ELF, context
-    except ImportError:
-        print(f"{C.RED}[!] pwntools is not installed. Install with: pip install pwntools{C.RESET}")
-        sys.exit(1)
+    except ImportError as exc:
+        msg = "pwntools is not installed. Install with: pip install pwntools"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise MissingDependencyError(msg) from exc
 
     context.log_level = "error"
 
     try:
         elf = ELF(path, checksec=False)
     except Exception as e:
-        print(f"{C.RED}[!] Failed to load binary as ELF: {e}{C.RESET}")
-        sys.exit(1)
+        msg = f"Failed to load binary as ELF: {e}"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise MalformedBinaryError(msg) from e
 
     banner("PROTECTIONS (checksec)")
 
@@ -2387,11 +2691,9 @@ def analyze_elf(path, sections, args, summary):
         show_exploit_helper(path, elf, args, summary=summary)
 
     if "gadgets" in sections:
-        try:
-            libc_for_gadgets = elf.libc
-        except Exception:
-            libc_for_gadgets = None
-        show_gadgets(elf, args, libc=libc_for_gadgets, summary=summary)
+        # M2: never call `elf.libc`/`elf.libs` (would execute a patched copy
+        # of the target via pwntools). Static-only scan; libc section omitted.
+        show_gadgets(elf, args, libc=None, summary=summary)
 
     if "plt" in sections:
         banner("PLT (Procedure Linkage Table)")
@@ -2431,15 +2733,17 @@ def analyze_elf(path, sections, args, summary):
 def analyze_pe(path, sections, args, summary):
     try:
         import pefile
-    except ImportError:
-        print(f"{C.RED}[!] pefile is not installed. Install with: pip install pefile{C.RESET}")
-        sys.exit(1)
+    except ImportError as exc:
+        msg = "pefile is not installed. Install with: pip install pefile"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise MissingDependencyError(msg) from exc
 
     try:
         pe = pefile.PE(path)
     except Exception as e:
-        print(f"{C.RED}[!] Failed to load binary as PE: {e}{C.RESET}")
-        sys.exit(1)
+        msg = f"Failed to load binary as PE: {e}"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise MalformedBinaryError(msg) from e
 
     banner("PROTECTIONS (PE)")
 
@@ -2990,12 +3294,20 @@ def parse_args():
     parser.add_argument(
         "--auto-offset", action="store_true",
         help="DYNAMIC: actually run the target locally with a cyclic pattern to auto-detect the "
-             "overflow OFFSET for --section exploit. Off by default — only enable this for "
-             "binaries you trust/intend to test, since it executes the file."
+             "overflow OFFSET for --section exploit. Off by default. NOT sufficient on its own: "
+             "requires explicit authorization via " + DYNAMIC_EXECUTION_FLAG + ", TTY confirmation, "
+             "and a verified safe environment, else refused."
     )
     parser.add_argument(
         "--auto-offset-timeout", type=_positive_int(1), default=5, metavar="SECONDS",
         help="How long to wait for the target to crash during --auto-offset (default: 5)"
+    )
+    parser.add_argument(
+        DYNAMIC_EXECUTION_FLAG, dest="allow_target_execution", action="store_true",
+        help="DYNAMIC SAFETY: explicitly authorize BattaR to execute the analyzed target "
+             "locally for authorized dynamic analysis (e.g. --auto-offset). Requires a TTY "
+             "confirmation interactively, a verified safe environment, and is REFUSED if those "
+             "cannot be established. Without this flag, static analysis never executes the target."
     )
     parser.add_argument(
         "--json", action="store_true",
@@ -3014,9 +3326,28 @@ def main():
     path = args.binary
     if not os.path.isfile(path):
         if args.json:
-            print(json.dumps({"error": f"file not found: {path}"}, indent=2))
+            print(json.dumps({"error": f"file not found: {path}",
+                              "error_type": "missing_file", "error_code": "MISSING_FILE"}, indent=2))
         else:
             print(f"{C.RED}[!] File not found: {path}{C.RESET}")
+        sys.exit(1)
+    # readability
+    try:
+        with open(path, "rb"):
+            pass
+    except PermissionError as exc:
+        if args.json:
+            print(json.dumps({"error": f"permission denied reading {path}: {exc}",
+                              "error_type": "permission_denied", "error_code": "PERMISSION_DENIED"}, indent=2))
+        else:
+            print(f"{C.RED}[!] Permission denied reading {path}: {exc}{C.RESET}")
+        sys.exit(1)
+    except OSError as exc:
+        if args.json:
+            print(json.dumps({"error": f"cannot read {path}: {exc}",
+                              "error_type": "read_failed", "error_code": "READ_FAILED"}, indent=2))
+        else:
+            print(f"{C.RED}[!] Cannot read {path}: {exc}{C.RESET}")
         sys.exit(1)
 
     sections = set(args.section) if args.section else set(ALL_SECTIONS)
@@ -3045,13 +3376,32 @@ def main():
             elif ftype == "PE":
                 analyze_pe(path, sections, args, summary)
             else:
+                msg = "unsupported format — only ELF and PE (exe) are supported"
                 print(f"{C.RED}[!] Unsupported format — this tool only supports ELF and PE (exe).{C.RESET}")
-                raise SystemExit(1)
+                raise UnsupportedFormatError(msg)
 
             show_summary(summary)
             print(f"\n{C.GREEN}[+] Recon completed.{C.RESET}\n")
+    except UnsupportedFormatError as e:
+        exit_code = 1
+        error = {"error": str(e), "error_type": "unsupported_format", "error_code": "UNSUPPORTED_FORMAT"}
+    except MalformedBinaryError as e:
+        exit_code = 1
+        error = {"error": str(e), "error_type": "malformed_binary", "error_code": "MALFORMED_BINARY"}
+    except MissingDependencyError as e:
+        exit_code = 1
+        error = {"error": str(e), "error_type": "missing_dependency", "error_code": "MISSING_DEPENDENCY"}
+    except BattaRError as e:
+        exit_code = 1
+        error = {"error": str(e), "error_type": "analysis_failed", "error_code": type(e).__name__}
     except SystemExit as e:
+        # argparse uses SystemExit(2) before this point; anything here keeps its code,
+        # but is no longer re-labelled "unsupported format".
         exit_code = e.code
+        error = {"error": f"analysis aborted (exit {e.code})", "error_type": "system_exit", "error_code": "SYSTEM_EXIT"}
+    except Exception as e:  # noqa: BLE001 - never silently swallow; surface as structured error
+        exit_code = 1
+        error = {"error": str(e), "error_type": "internal_error", "error_code": type(e).__name__}
     finally:
         try:
             tmp.seek(0)
@@ -3060,15 +3410,15 @@ def main():
             pass
         tmp.close()
         anim.stop()
-        if args.json:
-            if exit_code:
-                print(json.dumps({"error": "unsupported format — only ELF and PE (exe) are supported"},
-                                  indent=2))
-            else:
-                print(json.dumps(build_json_report(path, summary), indent=2))
+
+    if args.json:
+        if exit_code:
+            print(json.dumps(error, indent=2))
         else:
-            real_stdout.write(captured)
-            real_stdout.flush()
+            print(json.dumps(build_json_report(path, summary), indent=2))
+    else:
+        real_stdout.write(captured)
+        real_stdout.flush()
 
     if exit_code:
         sys.exit(exit_code)

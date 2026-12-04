@@ -1,4 +1,4 @@
-"""Capture the M0 characterization baseline from the *unmodified* ``battar.py``.
+﻿"""Capture the M0 characterization baseline from the *unmodified* ``battar.py``.
 
 What this records
 -----------------
@@ -211,11 +211,11 @@ ERROR_CASES = [
     ("unknown_format_text", [str(FIXTURES / "malformed" / "unknown.bin")], 1,
      "[!] Unsupported format"),
     ("truncated_elf_json", ["--json", str(FIXTURES / "malformed" / "elf_truncated.elf")], 1,
-     "unsupported format"),
+     "malformed_binary"),
     ("truncated_elf_text", [str(FIXTURES / "malformed" / "elf_truncated.elf")], 1,
      "[!] Failed to load binary as ELF"),
     ("mz_only_json", ["--json", str(FIXTURES / "malformed" / "mz_only.exe")], 1,
-     "unsupported format"),
+     "malformed_binary"),
     ("mz_only_text", [str(FIXTURES / "malformed" / "mz_only.exe")], 1,
      "[!] Failed to load binary as PE"),
     ("empty_json", ["--json", str(FIXTURES / "malformed" / "empty.bin")], 1,

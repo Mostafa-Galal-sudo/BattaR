@@ -305,7 +305,7 @@
         "-1"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --limit: must be >= 0, got -1\n",
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --limit: must be >= 0, got -1\n",
       "stdout": ""
     },
     "bad_min_len": {
@@ -315,7 +315,7 @@
         "0"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --min-len: must be >= 1, got 0\n",
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --min-len: must be >= 1, got 0\n",
       "stdout": ""
     },
     "bad_section": {
@@ -325,7 +325,7 @@
         "nope"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets)\n",
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets)\n",
       "stdout": ""
     },
     "empty_json": {
@@ -335,7 +335,7 @@
       ],
       "returncode": 1,
       "stderr": "",
-      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\",\n  \"error_type\": \"unsupported_format\",\n  \"error_code\": \"UNSUPPORTED_FORMAT\"\n}\n"
     },
     "missing_file_json": {
       "args": [
@@ -344,7 +344,7 @@
       ],
       "returncode": 1,
       "stderr": "",
-      "stdout": "{\n  \"error\": \"file not found: <PATH>\"\n}\n"
+      "stdout": "{\n  \"error\": \"file not found: <PATH>\",\n  \"error_type\": \"missing_file\",\n  \"error_code\": \"MISSING_FILE\"\n}\n"
     },
     "missing_file_text": {
       "args": [
@@ -361,7 +361,7 @@
       ],
       "returncode": 1,
       "stderr": "",
-      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+      "stdout": "{\n  \"error\": \"Failed to load binary as PE: 'Invalid NT Headers signature.'\",\n  \"error_type\": \"malformed_binary\",\n  \"error_code\": \"MALFORMED_BINARY\"\n}\n"
     },
     "mz_only_text": {
       "args": [
@@ -374,7 +374,7 @@
     "no_args": {
       "args": [],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--json]\n              binary\nbattar: error: the following arguments are required: binary\n",
+      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: the following arguments are required: binary\n",
       "stdout": ""
     },
     "truncated_elf_json": {
@@ -384,7 +384,7 @@
       ],
       "returncode": 1,
       "stderr": "",
-      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+      "stdout": "{\n  \"error\": \"Failed to load binary as ELF: expected 8, found 4\",\n  \"error_type\": \"malformed_binary\",\n  \"error_code\": \"MALFORMED_BINARY\"\n}\n"
     },
     "truncated_elf_text": {
       "args": [
@@ -401,7 +401,7 @@
       ],
       "returncode": 1,
       "stderr": "",
-      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\"\n}\n"
+      "stdout": "{\n  \"error\": \"unsupported format \\u2014 only ELF and PE (exe) are supported\",\n  \"error_type\": \"unsupported_format\",\n  \"error_code\": \"UNSUPPORTED_FORMAT\"\n}\n"
     },
     "unknown_format_text": {
       "args": [
@@ -975,7 +975,7 @@
   },
   "note": "Characterization baseline for the unmodified battar.py at M0. Regenerate with: python scripts/capture_baseline.py",
   "provenance": {
-    "battar_sha256": "1f001bc5175917bff03c27ad65397a0763f6c232929dd32bcb68f39f294c8724",
+    "battar_sha256": "b30f7399d32099b1fde91939a5d8132d007af15d5aa4f9a269b381d81aaa769b",
     "fixture_manifest_sha256": "1fd6dfa2c979318df294c7a3d1c44c2d0a345cb892cbbb6a935ca3ad24fb825f",
     "pefile": "2024.8.26",
     "pwntools": "4.15.1",

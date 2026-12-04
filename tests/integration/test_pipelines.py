@@ -1,4 +1,4 @@
-"""End-to-end pipeline tests for ``analyze_elf`` / ``analyze_pe``.
+﻿"""End-to-end pipeline tests for ``analyze_elf`` / ``analyze_pe``.
 
 In-process (no child interpreter): the section renderers print, and the
 caller receives a populated ``summary``. The global execution guard applies
@@ -113,18 +113,16 @@ def test_analyze_elf_gadgets_section(battar, capsys):
 
 def test_analyze_elf_missing_pwntools(battar, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "pwn", None)
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(battar.MissingDependencyError):
         battar.analyze_elf(str(FIXTURES / "elf64_basic.elf"), {"build"}, _args(), {})
-    assert excinfo.value.code == 1
     assert "pwntools is not installed" in capsys.readouterr().out
 
 
 def test_analyze_elf_unparseable_input(battar, capsys, tmp_path):
     target = tmp_path / "fake.elf"
     target.write_bytes(b"\x7fELF" + b"\x00" * 8)
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(battar.MalformedBinaryError):
         battar.analyze_elf(str(target), {"build"}, _args(), {})
-    assert excinfo.value.code == 1
     assert "Failed to load binary as ELF" in capsys.readouterr().out
 
 
@@ -194,16 +192,14 @@ def test_analyze_pe_resource_fixture(battar, capsys):
 
 def test_analyze_pe_missing_pefile(battar, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "pefile", None)
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(battar.MissingDependencyError):
         battar.analyze_pe(str(FIXTURES / "pe64_basic.exe"), {"build"}, _args(), {})
-    assert excinfo.value.code == 1
     assert "pefile is not installed" in capsys.readouterr().out
 
 
 def test_analyze_pe_unparseable_input(battar, capsys):
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(battar.MalformedBinaryError):
         battar.analyze_pe(str(FIXTURES / "malformed" / "mz_only.exe"), {"build"}, _args(), {})
-    assert excinfo.value.code == 1
     assert "Failed to load binary as PE" in capsys.readouterr().out
 
 

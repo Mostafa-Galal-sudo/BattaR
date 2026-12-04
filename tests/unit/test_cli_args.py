@@ -81,7 +81,7 @@ def test_help_exits_zero(battar, monkeypatch, capsys):
     assert excinfo.value.code == 0
     out = capsys.readouterr().out
     for flag in ("--section", "--all", "--limit", "--min-len", "--auto-offset",
-                 "--auto-offset-timeout", "--json"):
+                 "--auto-offset-timeout", "--json", "--allow-target-execution"):
         assert flag in out
 
 
@@ -134,11 +134,10 @@ def test_positive_int_rejects_non_integer(battar):
         validate("4.5")
 
 
-def test_non_interactive_flag_absence_is_the_default(battar, monkeypatch):
-    """M0 baseline: there is no execution-authorization flag yet.
-
-    The approved plan adds ``--allow-target-execution`` in M2. This test
-    documents the *current* surface so the change is deliberate and visible.
-    """
+def test_allow_target_execution_is_opt_in_off_by_default(battar, monkeypatch):
+    """M2: ``--allow-target-execution`` exists and defaults to False; nothing else enables it."""
     args = _parse(battar, monkeypatch, ["/tmp/sample"])
-    assert not hasattr(args, "allow_target_execution")
+    assert args.allow_target_execution is False
+    assert args.auto_offset is False
+    enabled = _parse(battar, monkeypatch, ["/tmp/sample", "--allow-target-execution"])
+    assert enabled.allow_target_execution is True
