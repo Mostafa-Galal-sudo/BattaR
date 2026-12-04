@@ -1,0 +1,65 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — elf64_noshdr.elf
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  4,616 bytes (4.5 KB)
+  Path                  <FIXTURES>\elf64_noshdr.elf
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (checksec)
+══════════════════════════════════════════════════════════════════════
+  NX                    Enabled
+     └─ Stack is non-executable, need ROP/ret2libc instead of direct shellcode
+  PIE                   Disabled
+     └─ Addresses are fixed (static base), can target addresses directly without a leak
+  Canary                Disabled
+     └─ No protection on the return address, a classic buffer overflow may work directly
+  RELRO                 Partial
+     └─ Part of the GOT is writable, check which entries are still open
+  Stripped              Yes
+     └─ No function names available, you'll rely on addresses and patterns only
+  Fortify               Disabled
+  Arch                  amd64 (64-bit, little)
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    Unknown  (20% confidence, heuristic)
+
+  [HIGH]         No section headers present and overall entropy is 7.78/8.0 — classic signature of a stripped/packed ELF (e.g. UPX strips the section table when packing)
+
+══════════════════════════════════════════════════════════════════════
+ ENTROPY
+══════════════════════════════════════════════════════════════════════
+  Overall file entropy    [███████████████████████░] 7.78 / 8.00
+     └─ Very high overall entropy — the binary may be packed, compressed, or encrypted
+     └─ Chi-square randomness read: compressed/structured (chi²=4728.8, expected ~255 for true randomness)
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            ELF
+  NX                ✓ Enabled
+  PIE               ✗ Disabled
+  Canary            ✗ Disabled
+  RELRO             Partial
+  Stripped          Yes
+  Entropy           [████████████████] 7.78/8.00
+  Packer/Protector  Unknown (20%)
+
+  Overall verdict   [ HIGH RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+

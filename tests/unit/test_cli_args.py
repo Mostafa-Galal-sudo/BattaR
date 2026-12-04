@@ -1,0 +1,144 @@
+"""Characterization tests for CLI argument parsing and exit codes.
+
+``parse_args`` reads ``sys.argv`` directly, so every test patches it. Argument
+errors must stay argparse's ``SystemExit(2)`` -- changing that would break
+scripts that branch on the exit status.
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import pytest
+
+ALL_SECTIONS = [
+    "build", "packer", "entropy", "functions", "symbols", "plt", "got",
+    "sections", "imports", "exports", "strings", "interesting", "dangerous",
+    "exploit", "gadgets",
+]
+
+
+def _parse(battar, monkeypatch, argv):
+    monkeypatch.setattr("sys.argv", ["battar", *argv])
+    return battar.parse_args()
+
+
+# ---------------------------------------------------------------------------
+# defaults
+# ---------------------------------------------------------------------------
+
+
+def test_defaults(battar, monkeypatch):
+    args = _parse(battar, monkeypatch, ["/tmp/sample"])
+    assert args.binary == "/tmp/sample"
+    assert args.section is None
+    assert args.all is False
+    assert args.limit == 40
+    assert args.min_len == 4
+    assert args.auto_offset is False
+    assert args.auto_offset_timeout == 5
+    assert args.json is False
+
+
+def test_all_section_choices_are_complete(battar):
+    assert battar.ALL_SECTIONS == ALL_SECTIONS
+    assert battar.DEFAULT_LIMIT == 40
+
+
+# ---------------------------------------------------------------------------
+# accepted forms
+# ---------------------------------------------------------------------------
+
+
+def test_section_accepts_multiple_names(battar, monkeypatch):
+    args = _parse(battar, monkeypatch, ["/tmp/sample", "--section", "entropy", "packer"])
+    assert args.section == ["entropy", "packer"]
+
+
+def test_sections_alias_is_equivalent(battar, monkeypatch):
+    args = _parse(battar, monkeypatch, ["/tmp/sample", "--sections", "entropy", "packer"])
+    assert args.section == ["entropy", "packer"]
+
+
+def test_flags(battar, monkeypatch):
+    args = _parse(
+        battar, monkeypatch,
+        ["/tmp/sample", "--all", "--json", "--auto-offset", "--limit", "0",
+         "--min-len", "1", "--auto-offset-timeout", "30"],
+    )
+    assert args.all is True
+    assert args.json is True
+    assert args.auto_offset is True
+    assert args.limit == 0
+    assert args.min_len == 1
+    assert args.auto_offset_timeout == 30
+
+
+def test_help_exits_zero(battar, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["battar", "--help"])
+    with pytest.raises(SystemExit) as excinfo:
+        battar.parse_args()
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    for flag in ("--section", "--all", "--limit", "--min-len", "--auto-offset",
+                 "--auto-offset-timeout", "--json"):
+        assert flag in out
+
+
+# ---------------------------------------------------------------------------
+# rejections -- argparse SystemExit(2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["/tmp/sample", "--section", "nope"],
+        ["/tmp/sample", "--limit", "-1"],
+        ["/tmp/sample", "--limit", "abc"],
+        ["/tmp/sample", "--min-len", "0"],
+        ["/tmp/sample", "--min-len", "-3"],
+        ["/tmp/sample", "--auto-offset-timeout", "0"],
+        ["/tmp/sample", "--auto-offset-timeout", "x"],
+        [],  # binary is required
+    ],
+)
+def test_invalid_arguments_exit_two(battar, monkeypatch, capsys, argv):
+    monkeypatch.setattr("sys.argv", ["battar", *argv])
+    with pytest.raises(SystemExit) as excinfo:
+        battar.parse_args()
+    assert excinfo.value.code == 2
+    assert capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# _positive_int
+# ---------------------------------------------------------------------------
+
+
+def test_positive_int_accepts_boundary(battar):
+    validate = battar._positive_int(0)
+    assert validate("0") == 0
+    assert validate("7") == 7
+
+
+def test_positive_int_rejects_below_minimum(battar):
+    validate = battar._positive_int(1)
+    with pytest.raises(argparse.ArgumentTypeError):
+        validate("0")
+
+
+def test_positive_int_rejects_non_integer(battar):
+    validate = battar._positive_int(0)
+    with pytest.raises(argparse.ArgumentTypeError):
+        validate("4.5")
+
+
+def test_non_interactive_flag_absence_is_the_default(battar, monkeypatch):
+    """M0 baseline: there is no execution-authorization flag yet.
+
+    The approved plan adds ``--allow-target-execution`` in M2. This test
+    documents the *current* surface so the change is deliberate and visible.
+    """
+    args = _parse(battar, monkeypatch, ["/tmp/sample"])
+    assert not hasattr(args, "allow_target_execution")

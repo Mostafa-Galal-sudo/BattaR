@@ -1,0 +1,82 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — elf64_hardened.elf
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  1,336 bytes (1.3 KB)
+  Path                  <FIXTURES>\elf64_hardened.elf
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (checksec)
+══════════════════════════════════════════════════════════════════════
+  NX                    Enabled
+     └─ Stack is non-executable, need ROP/ret2libc instead of direct shellcode
+  PIE                   Disabled
+     └─ Addresses are fixed (static base), can target addresses directly without a leak
+  Canary                Enabled
+     └─ A guard value sits before the return address, need a leak or bypass
+  RELRO                 Full
+     └─ GOT is fully read-only after linking, GOT overwrite is not possible
+  Stripped              No
+     └─ Function names are available, analysis is much easier
+  Fortify               Disabled
+  Arch                  amd64 (64-bit, little)
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    None detected
+
+  No known packer signatures or high-entropy sections detected
+
+══════════════════════════════════════════════════════════════════════
+ ENTROPY
+══════════════════════════════════════════════════════════════════════
+  Overall file entropy    [████████░░░░░░░░░░░░░░░░] 2.54 / 8.00
+     └─ Normal range for an unpacked binary with typical code/data/strings
+
+  Section             Entropy   Visual
+  ------------------------------------------------------------
+  .comment            4.32      [█████████░░░░░░░]
+  .rodata             4.25      [█████████░░░░░░░]
+  .strtab             3.99      [████████░░░░░░░░]
+  .shstrtab           3.73      [███████░░░░░░░░░]
+  .text               2.96      [██████░░░░░░░░░░]
+  .data               2.00      [████░░░░░░░░░░░░]
+  .symtab             1.46      [███░░░░░░░░░░░░░]
+  .dynamic            0.34      [█░░░░░░░░░░░░░░░]
+  .dynstr             -0.00     [░░░░░░░░░░░░░░░░]
+
+══════════════════════════════════════════════════════════════════════
+ DANGEROUS FUNCTIONS
+══════════════════════════════════════════════════════════════════════
+  No commonly-dangerous function names found in imports/symbols
+     └─ This can also mean the binary is stripped — absence isn't proof of safety
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            ELF
+  NX                ✓ Enabled
+  PIE               ✗ Disabled
+  Canary            ✓ Enabled
+  RELRO             Full
+  Entropy           [█████░░░░░░░░░░░] 2.54/8.00
+  Packer/Protector  None detected
+  Dangerous funcs   0 found
+
+  Overall verdict   [ LOW RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+

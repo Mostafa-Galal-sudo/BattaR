@@ -1,0 +1,60 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — pe64_rsrc.exe
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  5,120 bytes (5.0 KB)
+  Path                  <FIXTURES>\pe64_rsrc.exe
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (PE)
+══════════════════════════════════════════════════════════════════════
+  ASLR (Dynamic Base)       Disabled
+     └─ Addresses are fixed, direct targeting is possible without a leak
+  DEP/NX                    Disabled
+     └─ Shellcode can be executed directly in writable memory
+  High-Entropy ASLR         Disabled
+     └─ Weaker ASLR randomization even though ASLR is on
+  CFG (Control Flow Guard)  Disabled
+     └─ No validation on indirect calls, an easier exploitation path
+  SEH Usage                 Uses SEH
+     └─ Program uses SEH — verify SafeSEH/SEHOP with a tool like mona.py before attempting SEH overwrite
+  Machine                   x64
+  Entry Point               0x401000
+  Image Base                0x400000
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    Unknown  (10% confidence, heuristic)
+
+  [MEDIUM]       Only 0 imported function(s) total — the binary may resolve APIs dynamically (LoadLibrary/GetProcAddress) to evade static analysis
+  [MEDIUM]       Resource 'RT_RCDATA' (2,048 bytes) has entropy 7.91/8.0 — unusual for this resource type (icons/bitmaps aside)
+  [MEDIUM]       No Authenticode signature present (presence only — not validated/verified)
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            PE
+  ASLR              ✗ Disabled
+  DEP/NX            ✗ Disabled
+  CFG               ✗ Disabled
+  .NET/CLR          No
+  Packer/Protector  Unknown (10%)
+  Digital Signature Absent
+
+  Overall verdict   [ MEDIUM RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+

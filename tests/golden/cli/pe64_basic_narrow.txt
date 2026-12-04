@@ -1,0 +1,85 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — pe64_basic.exe
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  2,048 bytes (2.0 KB)
+  Path                  <FIXTURES>\pe64_basic.exe
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (PE)
+══════════════════════════════════════════════════════════════════════
+  ASLR (Dynamic Base)       Disabled
+     └─ Addresses are fixed, direct targeting is possible without a leak
+  DEP/NX                    Disabled
+     └─ Shellcode can be executed directly in writable memory
+  High-Entropy ASLR         Disabled
+     └─ Weaker ASLR randomization even though ASLR is on
+  CFG (Control Flow Guard)  Disabled
+     └─ No validation on indirect calls, an easier exploitation path
+  SEH Usage                 Uses SEH
+     └─ Program uses SEH — verify SafeSEH/SEHOP with a tool like mona.py before attempting SEH overwrite
+  Machine                   x64
+  Entry Point               0x401000
+  Image Base                0x400000
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    None detected
+
+  [MEDIUM]       Only 0 imported function(s) total — the binary may resolve APIs dynamically (LoadLibrary/GetProcAddress) to evade static analysis
+  [LOW]           No VERSIONINFO resource present — legitimate signed software usually carries one
+  [LOW]           No Authenticode signature present (presence only — not validated/verified)
+
+══════════════════════════════════════════════════════════════════════
+ ENTROPY
+══════════════════════════════════════════════════════════════════════
+  Overall file entropy    [███░░░░░░░░░░░░░░░░░░░░░] 0.86 / 8.00
+     └─ Normal range for an unpacked binary with typical code/data/strings
+
+  Section             Entropy   Visual
+  ------------------------------------------------------------
+  .rdata              0.81      [██░░░░░░░░░░░░░░]
+  .text               0.55      [█░░░░░░░░░░░░░░░]
+  .data               0.47      [█░░░░░░░░░░░░░░░]
+
+══════════════════════════════════════════════════════════════════════
+ DANGEROUS FUNCTIONS
+══════════════════════════════════════════════════════════════════════
+  No commonly-dangerous function names found in imports/symbols
+     └─ This can also mean the binary is stripped — absence isn't proof of safety
+
+══════════════════════════════════════════════════════════════════════
+ EXPORTS
+══════════════════════════════════════════════════════════════════════
+  No exports (normal for a regular EXE, expected for a DLL)
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            PE
+  ASLR              ✗ Disabled
+  DEP/NX            ✗ Disabled
+  CFG               ✗ Disabled
+  .NET/CLR          No
+  Entropy           [██░░░░░░░░░░░░░░] 0.86/8.00
+  Packer/Protector  None detected
+  Digital Signature Absent
+  Dangerous funcs   0 found
+
+  Overall verdict   [ HIGH RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+

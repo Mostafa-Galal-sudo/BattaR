@@ -1,0 +1,72 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — pe64_hardened.exe
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  2,048 bytes (2.0 KB)
+  Path                  <FIXTURES>\pe64_hardened.exe
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (PE)
+══════════════════════════════════════════════════════════════════════
+  ASLR (Dynamic Base)       Enabled
+     └─ Addresses are randomized each run, need an info-leak before any jump
+  DEP/NX                    Enabled
+     └─ Stack/heap are non-executable, need ROP instead of direct shellcode
+  High-Entropy ASLR         Enabled
+     └─ Full 64-bit address randomization, much larger brute-force space
+  CFG (Control Flow Guard)  Enabled
+     └─ Validates every indirect call target, makes ROP/JOP harder
+  SEH Usage                 Not Used
+  Machine                   x64
+  Entry Point               0x401000
+  Image Base                0x400000
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    None detected
+
+  [MEDIUM]       Only 0 imported function(s) total — the binary may resolve APIs dynamically (LoadLibrary/GetProcAddress) to evade static analysis
+  [LOW]           No VERSIONINFO resource present — legitimate signed software usually carries one
+  [LOW]           No Authenticode signature present (presence only — not validated/verified)
+
+══════════════════════════════════════════════════════════════════════
+ ENTROPY
+══════════════════════════════════════════════════════════════════════
+  Overall file entropy    [███░░░░░░░░░░░░░░░░░░░░░] 0.87 / 8.00
+     └─ Normal range for an unpacked binary with typical code/data/strings
+
+  Section             Entropy   Visual
+  ------------------------------------------------------------
+  .rdata              0.81      [██░░░░░░░░░░░░░░]
+  .text               0.55      [█░░░░░░░░░░░░░░░]
+  .data               0.47      [█░░░░░░░░░░░░░░░]
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            PE
+  ASLR              ✓ Enabled
+  DEP/NX            ✓ Enabled
+  CFG               ✓ Enabled
+  .NET/CLR          No
+  Entropy           [██░░░░░░░░░░░░░░] 0.87/8.00
+  Packer/Protector  None detected
+  Digital Signature Absent
+
+  Overall verdict   [ LOW RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+

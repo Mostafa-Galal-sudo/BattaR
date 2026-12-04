@@ -1,0 +1,98 @@
+
+██████╗  █████╗ ████████╗████████╗ █████╗ ██████╗
+██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██╔══██╗██╔══██╗
+██████╔╝███████║   ██║      ██║   ███████║██████╔╝
+██╔══██╗██╔══██║   ██║      ██║   ██╔══██║██╔══██╗
+██████╔╝██║  ██║   ██║      ██║   ██║  ██║██║  ██║
+╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+        Battar — بتّار — red-core toolkit
+
+battar — elf64_basic.elf
+
+══════════════════════════════════════════════════════════════════════
+ FILE INFO
+══════════════════════════════════════════════════════════════════════
+  Type                  [!] 'file' utility not found on this system
+  Size                  1,064 bytes (1.0 KB)
+  Path                  <FIXTURES>\elf64_basic.elf
+
+══════════════════════════════════════════════════════════════════════
+ PROTECTIONS (checksec)
+══════════════════════════════════════════════════════════════════════
+  NX                    Enabled
+     └─ Stack is non-executable, need ROP/ret2libc instead of direct shellcode
+  PIE                   Disabled
+     └─ Addresses are fixed (static base), can target addresses directly without a leak
+  Canary                Disabled
+     └─ No protection on the return address, a classic buffer overflow may work directly
+  RELRO                 Partial
+     └─ Part of the GOT is writable, check which entries are still open
+  Stripped              No
+     └─ Function names are available, analysis is much easier
+  Fortify               Disabled
+  Arch                  amd64 (64-bit, little)
+
+══════════════════════════════════════════════════════════════════════
+ PACKER DETECTION
+══════════════════════════════════════════════════════════════════════
+  Packer/Protector    None detected
+
+  No known packer signatures or high-entropy sections detected
+
+══════════════════════════════════════════════════════════════════════
+ ENTROPY
+══════════════════════════════════════════════════════════════════════
+  Overall file entropy    [████████░░░░░░░░░░░░░░░░] 2.57 / 8.00
+     └─ Normal range for an unpacked binary with typical code/data/strings
+
+  Section             Entropy   Visual
+  ------------------------------------------------------------
+  .comment            4.32      [█████████░░░░░░░]
+  .rodata             4.25      [█████████░░░░░░░]
+  .shstrtab           3.58      [███████░░░░░░░░░]
+  .strtab             3.40      [███████░░░░░░░░░]
+  .text               2.96      [██████░░░░░░░░░░]
+  .data               2.00      [████░░░░░░░░░░░░]
+  .symtab             1.29      [███░░░░░░░░░░░░░]
+
+══════════════════════════════════════════════════════════════════════
+ FUNCTIONS
+══════════════════════════════════════════════════════════════════════
+  Address             Size      Name
+  ------------------------------------------------------------
+  0x00000000004000e8  16        main
+  0x00000000004000f8  16        vulnerable
+  0x0000000000400108  16        win
+
+══════════════════════════════════════════════════════════════════════
+ INTERESTING STRINGS
+══════════════════════════════════════════════════════════════════════
+  Tag           Offset      String
+  ------------------------------------------------------------
+  UNIX_PATH     0x0000014f   /bin/sh
+     └─ Categories: PRIVATE_KEY, AWS_KEY, JWT, CRYPTO_WALLET, CREDENTIAL, SHELL_CMD, SQL_QUERY, FORMAT_STR, REGISTRY_KEY, GUID, USER_AGENT, URL, EMAIL, IP_PORT, IP, WIN_PATH, UNIX_PATH, BASE64_BLOB, HEX_BLOB
+
+══════════════════════════════════════════════════════════════════════
+ DANGEROUS FUNCTIONS
+══════════════════════════════════════════════════════════════════════
+  No commonly-dangerous function names found in imports/symbols
+     └─ This can also mean the binary is stripped — absence isn't proof of safety
+
+══════════════════════════════════════════════════════════════════════
+ RISK SUMMARY
+══════════════════════════════════════════════════════════════════════
+  Format            ELF
+  NX                ✓ Enabled
+  PIE               ✗ Disabled
+  Canary            ✗ Disabled
+  RELRO             Partial
+  Entropy           [█████░░░░░░░░░░░] 2.57/8.00
+  Packer/Protector  None detected
+  Dangerous funcs   0 found
+  Interesting hits  1 flagged
+
+  Overall verdict   [ MEDIUM RISK ]
+     └─ Score only reflects the sections you actually ran — add --section entropy packer dangerous interesting for a fuller picture
+
+[+] Recon completed.
+
