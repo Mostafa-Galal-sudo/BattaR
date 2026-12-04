@@ -218,7 +218,9 @@ def test_auto_offset_alone_does_not_execute(battar, monkeypatch, capsys):
 
 
 def test_auto_offset_with_flag_but_windows_refuses(battar, monkeypatch, capsys):
-    """On Windows (this test env) `_dynamic_environment_safe` refuses; no spawn even WITH the flag."""
+    """WINDOWS-ONLY. On Windows `_dynamic_environment_safe` refuses; no spawn even WITH the flag."""
+    if not battar._is_windows():
+        pytest.skip("Windows-only check")
     record = []
     _spy_all_spawn_apis(monkeypatch, record)
     summary = {}
