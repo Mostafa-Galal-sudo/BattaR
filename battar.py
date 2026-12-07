@@ -2045,7 +2045,13 @@ def find_flag_filename(path, elf, min_len=3):
     return None, None
 
 
-def show_strings(rows, args):
+def analyze_strings(rows):
+    """Pure. Shape output rows; no rendering. `show_strings` consumes this."""
+    return list(rows)
+
+
+def render_strings(rows, args):
+    """Rendering only. Same output as `show_strings(render=True)`; prints; no summary."""
     banner("STRINGS")
     if not rows:
         print(f"  {C.YELLOW}No printable strings found (min length {args.min_len}){C.RESET}")
@@ -2061,6 +2067,15 @@ def show_strings(rows, args):
     if not args.all and total > args.limit:
         remaining_note(total - args.limit, args.limit)
     note(f"min length: {args.min_len} (use --min-len N to change)")
+
+
+def show_strings(rows, args, *, render=True):
+    """Back-compatible wrapper: analyze + (optional) render."""
+    result = analyze_strings(rows)
+    if render:
+        render_strings(result, args)
+    return result
+
 
 
 # ───────────────────────────── ELF ─────────────────────────────
