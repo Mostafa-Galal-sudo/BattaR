@@ -748,52 +748,79 @@ def _first_gadget_with_fallback(gadgets, name, binary_path):
     return (addrs[0], True) if addrs else (None, False)
 
 
-def show_gadgets(elf, args, libc=None, summary=None):
-    banner("ROP GADGETS")
+def analyze_gadgets(elf, libc=None):
+    """Pure. Returns `(patterns, binary_gadgets, libc_gadgets)`; no rendering/`summary`."""
     patterns = GADGET_PATTERNS_64 if elf.bits == 64 else GADGET_PATTERNS_32
 
     text_data, text_base = get_text_section(elf)
     binary_gadgets = find_gadgets(text_data, text_base, patterns) if text_data else {}
 
-    total_bin = sum(len(v) for v in binary_gadgets.values())
+    libc_gadgets = {}
+    if libc is not None:
+        libc_text_data, libc_text_base = get_text_section(libc)
+        libc_gadgets = find_gadgets(libc_text_data, libc_text_base, patterns) if libc_text_data else {}
+
+    return {"patterns": patterns, "binary_gadgets": binary_gadgets, "libc_gadgets": libc_gadgets,
+            "bits": elf.bits, "pie": elf.pie}
+
+
+def update_summary_gadgets(summary, result):
     if summary is not None:
+        total_bin = sum(len(v) for v in result["binary_gadgets"].values())
         summary["gadgets_found"] = total_bin
+    return summary
+
+
+def render_gadgets(result, args):
+    """Rendering only. Same output as `show_gadgets(render=True)`; prints; no `summary`."""
+    banner("ROP GADGETS")
+
+    binary_gadgets = result["binary_gadgets"]
+    bits = result["bits"]
 
     if not binary_gadgets:
         print(f"  {C.YELLOW}No .text section data available, or none of the common gadgets "
               f"were found in the binary itself{C.RESET}")
     else:
         rows = sorted(((name, addr) for name, addrs in binary_gadgets.items() for addr in addrs),
-                       key=lambda x: x[1])
+                      key=lambda x: x[1])
         total = len(rows)
         shown = rows if args.all else rows[:args.limit]
         print(f"  {C.BOLD}{C.CYAN}From the binary itself (absolute address) — {total} total:{C.RESET}")
         print(f"  {C.BOLD}{'Address':<20}{'Gadget'}{C.RESET}")
         print(f"  {C.GRAY}{'-' * 50}{C.RESET}")
         for name, addr in shown:
-            width = 8 if elf.bits == 32 else 16
+            width = 8 if bits == 32 else 16
             print(f"  {C.BOLD}{C.CYAN}0x{addr:0{width}x}{C.RESET}    {C.BOLD}{name}{C.RESET}")
         if not args.all and total > args.limit:
             remaining_note(total - args.limit, args.limit)
-        if elf.pie:
+        if result["pie"]:
             note("Binary is PIE — add the leaked runtime base to these addresses before using them")
 
-    if libc is not None:
-        libc_text_data, libc_text_base = get_text_section(libc)
-        libc_gadgets = find_gadgets(libc_text_data, libc_text_base, patterns) if libc_text_data else {}
-        if libc_gadgets:
-            rows = sorted(((name, addr) for name, addrs in libc_gadgets.items() for addr in addrs),
-                           key=lambda x: x[1])
-            total = len(rows)
-            shown = rows if args.all else rows[:args.limit]
-            print(f"\n  {C.BOLD}{C.MAGENTA}From the resolved libc (offset — add libc.address at "
-                  f"runtime) — {total} total:{C.RESET}")
-            print(f"  {C.BOLD}{'Offset':<20}{'Gadget'}{C.RESET}")
-            print(f"  {C.GRAY}{'-' * 50}{C.RESET}")
-            for name, addr in shown:
-                print(f"  {C.BOLD}{C.MAGENTA}libc + 0x{addr:x}{C.RESET}    {C.BOLD}{name}{C.RESET}")
-            if not args.all and total > args.limit:
-                remaining_note(total - args.limit, args.limit)
+    libc_gadgets = result["libc_gadgets"]
+    if libc_gadgets:
+        rows = sorted(((name, addr) for name, addrs in libc_gadgets.items() for addr in addrs),
+                      key=lambda x: x[1])
+        total = len(rows)
+        shown = rows if args.all else rows[:args.limit]
+        print(f"\n  {C.BOLD}{C.MAGENTA}From the resolved libc (offset — add libc.address at "
+              f"runtime) — {total} total:{C.RESET}")
+        print(f"  {C.BOLD}{'Offset':<20}{'Gadget'}{C.RESET}")
+        print(f"  {C.GRAY}{'-' * 50}{C.RESET}")
+        for name, addr in shown:
+            print(f"  {C.BOLD}{C.MAGENTA}libc + 0x{addr:x}{C.RESET}    {C.BOLD}{name}{C.RESET}")
+        if not args.all and total > args.limit:
+            remaining_note(total - args.limit, args.limit)
+
+
+def show_gadgets(elf, args, libc=None, summary=None, *, render=True):
+    """Back-compatible wrapper: analyze + update `summary` + (optional) render."""
+    result = analyze_gadgets(elf, libc=libc)
+    update_summary_gadgets(summary, result)
+    if render:
+        render_gadgets(result, args)
+    return result
+
 
 
 def _attempt_offset_once(elf, pattern_len, timeout):
