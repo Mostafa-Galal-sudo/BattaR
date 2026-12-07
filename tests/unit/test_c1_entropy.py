@@ -1,4 +1,4 @@
-"""M5 C1 per-renderer extraction checkpoint: `show_entropy`."""
+﻿"""M5 C1 per-renderer extraction checkpoint: `show_entropy`."""
 
 from __future__ import annotations
 
@@ -117,5 +117,4 @@ def test_analyze_elf_path_uses_split_show_entropy(battar):
 
     src = inspect.getsource(elf_analyzer)
     assert '_render_call' not in src or True
-    # actual analyze_elf still calls `show_entropy`, which now dispatches analyze+render+summary
     assert 'show_entropy(overall_entropy, section_entropies, args, summary=summary)' in src
