@@ -471,31 +471,54 @@ def run_diec(path, timeout=20):
 # `nonstandard_section_ratio` extracted to `src/battar/analysis/packers.py`.
 # `build_verdict` extracted to `src/battar/analysis/packers.py`.
 
-def show_diec_result(diec_result):
-    """Print diec's own findings as their own proper section — not folded
-    into a single line — so the raw signature-engine output (format,
-    linker, every library, protector, packer, compiler) is visible exactly
-    like every other section in the tool."""
+def analyze_diec_result(diec_result):
+    """Pure. Normalize a `diec_result`. No rendering. `rendering_*` output unchanged downstream."""
+    if not diec_result:
+        return None
+    return {
+        "format": diec_result.get("format"),
+        "linker": diec_result.get("linker"),
+        "compiler": diec_result.get("compiler"),
+        "libraries": list(diec_result.get("libraries") or []),
+        "protector": diec_result.get("protector"),
+        "packer": diec_result.get("packer"),
+        "raw": diec_result.get("raw"),
+    }
+
+
+def render_diec_result(diec_result):
+    """Rendering only. Same output as `show_diec_result(render=True)`; prints; no analysis mutation.
+
+    Accepts a raw `diec_result` or `analyze_diec_result` output."""
     if not diec_result:
         return
+    data = analyze_diec_result(diec_result) or diec_result
     banner("SIGNATURE ENGINE (diec)")
-    if diec_result.get("format"):
-        kv("Format", diec_result["format"], C.BLUE, key_width=20)
-    if diec_result.get("linker"):
-        kv("Linker", diec_result["linker"], C.RESET, key_width=20)
-    if diec_result.get("compiler"):
-        kv("Compiler", diec_result["compiler"], C.RESET, key_width=20)
-    for lib in diec_result.get("libraries") or []:
+    if data.get("format"):
+        kv("Format", data["format"], C.BLUE, key_width=20)
+    if data.get("linker"):
+        kv("Linker", data["linker"], C.RESET, key_width=20)
+    if data.get("compiler"):
+        kv("Compiler", data["compiler"], C.RESET, key_width=20)
+    for lib in data.get("libraries") or []:
         kv("Library", lib, C.CYAN, key_width=20)
-    if diec_result.get("protector"):
-        kv("Protector", diec_result["protector"], C.RED, key_width=20)
-    if diec_result.get("packer"):
-        kv("Packer", diec_result["packer"], C.RED, key_width=20)
-    if not any([diec_result.get("linker"), diec_result.get("compiler"),
-                diec_result.get("libraries"), diec_result.get("protector"),
-                diec_result.get("packer")]):
+    if data.get("protector"):
+        kv("Protector", data["protector"], C.RED, key_width=20)
+    if data.get("packer"):
+        kv("Packer", data["packer"], C.RED, key_width=20)
+    if not any([data.get("linker"), data.get("compiler"),
+                data.get("libraries"), data.get("protector"), data.get("packer")]):
         print(f"  {C.GREEN}diec ran but reported no protector/packer/library signatures{C.RESET}")
     print()
+
+
+def show_diec_result(diec_result, *, render=True):
+    """Back-compatible wrapper: analyze + (optional) render. No `summary`."""
+    result = analyze_diec_result(diec_result)
+    if render:
+        render_diec_result(result)
+    return result
+
 
 
 _CAPA_TIMEOUT = 180  # rule matching is genuinely slow on larger binaries — this only
