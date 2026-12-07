@@ -58,7 +58,7 @@ norecursedirs = [
 
 [tool.coverage.run]
 branch = true
-include = ["battar.py"]
+include = ["battar.py", "src/battar/**/*.py"]
 omit = ["tests/*"]
 
 [tool.coverage.report]

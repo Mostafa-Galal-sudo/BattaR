@@ -1,0 +1,308 @@
+"""M5: ELF-specific analysis extracted from `battar.py`.
+
+Format-independent analysis stays in `battar.analysis`; rendering in
+`battar.reporting`; external tools unchanged (M7); no new execution.
+Ordinary ELF analysis never runs the target; `elf.libc`/`elf.libs` are not
+accessed (M2); `show_exploit_helper` dynamic paths still require
+`_DYNAMIC_AUTHORIZED`. No sandboxing.
+"""
+
+from __future__ import annotations
+
+import re  # noqa: F401
+import sys
+
+from battar.reporting.terminal import C, banner, kv, note, remaining_note  # noqa: F401
+from battar.analysis.strings import extract_strings, find_interesting_strings  # noqa: F401
+from battar.analysis.dangerous_apis import match_dangerous  # noqa: F401
+from battar.analysis.entropy import shannon_entropy, chi_square_stat, randomness_class  # noqa: F401
+from battar.analysis.gadgets import find_gadgets  # noqa: F401
+from battar.analysis.packers import (  # noqa: F401
+    KNOWN_PACKER_SECTIONS, detect_packer, nonstandard_section_ratio, build_verdict,
+)
+
+# --- rendering + shared helpers not extracted in M5; resolve at call time ---
+
+def _render():
+    for n in ("battar_under_test", "battar", "__main__"):
+        m = sys.modules.get(n)
+        if m is not None and hasattr(m, "show_entropy"):
+            return m
+    return sys.modules.get("__main__")
+
+
+def _forward(attr):
+    def call(*a, **k):
+        t = _render()
+        fn = getattr(t, attr, None)
+        if fn is None:
+            raise RuntimeError(f"rendering/shared helper {attr!r} not available")
+        return fn(*a, **k)
+    call.__name__ = attr
+    return call
+
+
+show_entropy = _forward("show_entropy")
+show_diec_result = _forward("show_diec_result")
+show_packer = _forward("show_packer")
+show_capa = _forward("show_capa")
+show_build_info_elf = _forward("show_build_info_elf")
+show_strings = _forward("show_strings")
+show_interesting_strings = _forward("show_interesting_strings")
+show_dangerous_functions = _forward("show_dangerous_functions")
+show_exploit_helper = _forward("show_exploit_helper")
+show_gadgets = _forward("show_gadgets")
+addr_line = _forward("addr_line")
+run_diec = _forward("run_diec")
+run_capa = _forward("run_capa")
+
+# --- M2 error classes bound from the compatibility module ---
+
+def _exc(name):
+    for mn in ("battar_under_test", "battar", "__main__"):
+        m = sys.modules.get(mn)
+        if m is not None and hasattr(m, name):
+            return getattr(m, name)
+    raise RuntimeError(name)
+
+
+def _pick(name):
+    try:
+        return _exc(name)
+    except Exception:
+        return None
+
+
+BattaRError = _pick("BattaRError") or type("BattaRError", (Exception,), {})
+MissingDependencyError = _pick("MissingDependencyError") or type("MissingDependencyError", (BattaRError,), {})
+MalformedBinaryError = _pick("MalformedBinaryError") or type("MalformedBinaryError", (BattaRError,), {})
+AnalysisError = _pick("AnalysisError") or type("AnalysisError", (BattaRError,), {})
+UnsupportedFormatError = _pick("UnsupportedFormatError") or type("UnsupportedFormatError", (BattaRError,), {})
+
+__all__ = ["analyze_elf"]
+
+
+def analyze_elf(path, sections, args, summary):
+    try:
+        from pwn import ELF, context
+    except ImportError as exc:
+        msg = "pwntools is not installed. Install with: pip install pwntools"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise _exc("MissingDependencyError")(msg) from exc
+
+    context.log_level = "error"
+
+    try:
+        elf = ELF(path, checksec=False)
+    except Exception as e:
+        msg = f"Failed to load binary as ELF: {e}"
+        print(f"{C.RED}[!] {msg}{C.RESET}")
+        raise _exc("MalformedBinaryError")(msg) from e
+
+    banner("PROTECTIONS (checksec)")
+
+    nx_color = C.GREEN if elf.nx else C.RED
+    kv("NX", "Enabled" if elf.nx else "Disabled", nx_color)
+    note("Stack is non-executable, need ROP/ret2libc instead of direct shellcode" if elf.nx
+         else "Stack is executable, shellcode can be placed and run directly")
+
+    pie_color = C.GREEN if elf.pie else C.RED
+    kv("PIE", "Enabled" if elf.pie else "Disabled", pie_color)
+    note("Addresses are randomized each run, need an info-leak before any jump" if elf.pie
+         else "Addresses are fixed (static base), can target addresses directly without a leak")
+    if elf.pie:
+        kv("PIE Base", f"0x{elf.address:x}", C.CYAN)
+        note("Static/default base as loaded from disk (0x0 unless mapped) — real runtime base needs a leak")
+
+    canary_color = C.GREEN if elf.canary else C.RED
+    kv("Canary", "Enabled" if elf.canary else "Disabled", canary_color)
+    note("A guard value sits before the return address, need a leak or bypass" if elf.canary
+         else "No protection on the return address, a classic buffer overflow may work directly")
+
+    relro_val = elf.relro if elf.relro else "None"
+    if elf.relro == "Full":
+        relro_color = C.GREEN
+        relro_note = "GOT is fully read-only after linking, GOT overwrite is not possible"
+    elif elf.relro == "Partial":
+        relro_color = C.YELLOW
+        relro_note = "Part of the GOT is writable, check which entries are still open"
+    else:
+        relro_color = C.RED
+        relro_note = "GOT is fully writable, GOT overwrite is a direct exploitation path"
+    kv("RELRO", str(relro_val), relro_color)
+    note(relro_note)
+
+    stripped_color = C.YELLOW if elf.stripped else C.RESET
+    kv("Stripped", "Yes" if elf.stripped else "No", stripped_color)
+    note("No function names available, you'll rely on addresses and patterns only" if elf.stripped
+         else "Function names are available, analysis is much easier")
+
+    summary["format"] = "ELF"
+    summary["nx"] = bool(elf.nx)
+    summary["pie"] = bool(elf.pie)
+    summary["canary"] = bool(elf.canary)
+    summary["relro"] = str(relro_val)
+    summary["stripped"] = bool(elf.stripped)
+
+    try:
+        fortify_color = C.GREEN if elf.fortify else C.RED
+        kv("Fortify", "Enabled" if elf.fortify else "Disabled", fortify_color)
+    except AttributeError:
+        pass
+
+    kv("Arch", f"{elf.arch} ({elf.bits}-bit, {elf.endian})", C.BLUE)
+
+    if "build" in sections:
+        show_build_info_elf(path, elf)
+
+    section_entropies = {}
+    overall_entropy = None
+    has_sections = True
+    if "packer" in sections or "entropy" in sections:
+        num_sections = 0
+        for sec in elf.iter_sections():
+            num_sections += 1
+            if sec.name and sec.header.sh_size:
+                try:
+                    data = sec.data()
+                except Exception:
+                    continue
+                if data:
+                    section_entropies[sec.name] = shannon_entropy(data)
+        has_sections = num_sections > 0
+        with open(path, "rb") as f:
+            overall_entropy = shannon_entropy(f.read())
+
+    if "packer" in sections:
+        diec_result = run_diec(path)
+        show_diec_result(diec_result)
+        capa_results = run_capa(path)
+        show_capa(capa_results, limit=args.limit, all=args.all)
+        if capa_results is not None:
+            summary["capa_count"] = len(capa_results)
+
+        findings = detect_packer(list(section_entropies.keys()), section_entropies, is_pe=False,
+                                  overall_entropy=overall_entropy, has_sections=has_sections)
+
+        signals = []
+        for raw_name in section_entropies.keys():
+            key = raw_name.strip("\x00").strip().upper()
+            if key in KNOWN_PACKER_SECTIONS:
+                signals.append((35, f"section name matches {KNOWN_PACKER_SECTIONS[key]}",
+                                 KNOWN_PACKER_SECTIONS[key]))
+        if section_entropies:
+            _, max_val = max(section_entropies.items(), key=lambda x: x[1])
+            if max_val >= 7.5:
+                signals.append((10, "high-entropy section", None))
+        if has_sections:
+            ratio = nonstandard_section_ratio(section_entropies.keys())
+            if ratio >= 0.3:
+                findings.append(("LOW", f"{ratio:.0%} of section names are non-standard/unrecognized"))
+                signals.append((10, "unusual section-name ratio", None))
+        elif overall_entropy is not None and overall_entropy >= 7.0:
+            signals.append((20, "no section headers + high overall entropy", None))
+
+        verdict = build_verdict(diec_result, signals, kind="Packer/Protector")
+        show_packer(findings, summary=summary, verdict=verdict, diec_result=diec_result)
+
+    if "entropy" in sections:
+        show_entropy(overall_entropy, section_entropies, args, summary=summary)
+        if overall_entropy is not None and overall_entropy >= 7.2:
+            with open(path, "rb") as f:
+                file_bytes = f.read()
+            chi = chi_square_stat(file_bytes)
+            rclass = randomness_class(overall_entropy, chi)
+            note(f"Chi-square randomness read: {rclass} (chi²={chi:.1f}, "
+                 f"expected ~255 for true randomness)")
+
+    funcs = elf.functions
+
+    if "functions" in sections:
+        banner("FUNCTIONS")
+        if not funcs:
+            print(f"  {C.YELLOW}No functions available (likely stripped){C.RESET}")
+        else:
+            rows = sorted(funcs.items(), key=lambda x: x[1].address)
+            total = len(rows)
+            shown = rows if args.all else rows[:args.limit]
+            print(f"  {C.BOLD}{'Address':<20}{'Size':<10}{'Name'}{C.RESET}")
+            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            for name, f in shown:
+                width = 8 if elf.bits == 32 else 16
+                addr_str = f"0x{f.address:0{width}x}"
+                styled = f"{C.BOLD}{C.CYAN}{addr_str}{C.RESET}"
+                pad = 20 + len(C.BOLD) + len(C.CYAN) + len(C.RESET)
+                print(f"  {styled:<{pad}}{C.BOLD}{f.size:<10}{name}{C.RESET}")
+            if not args.all and total > args.limit:
+                remaining_note(total - args.limit, args.limit)
+
+    string_rows = None
+    if "strings" in sections or "interesting" in sections:
+        string_rows = extract_strings(path, min_len=args.min_len)
+
+    if "strings" in sections:
+        show_strings(string_rows, args)
+
+    if "interesting" in sections:
+        show_interesting_strings(string_rows, args, summary=summary)
+
+    if "symbols" in sections:
+        banner("SYMBOLS")
+        syms = elf.symbols
+        if not syms:
+            print(f"  {C.YELLOW}No symbols found{C.RESET}")
+        else:
+            rows = sorted(syms.items(), key=lambda x: x[1])
+            total = len(rows)
+            shown = rows if args.all else rows[:args.limit]
+            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            for name, addr in shown:
+                addr_line(addr, name, bits=elf.bits, funcs=funcs)
+            if not args.all and total > args.limit:
+                remaining_note(total - args.limit, args.limit)
+
+    if "dangerous" in sections:
+        name_set = set(elf.plt.keys()) | set(elf.symbols.keys())
+        show_dangerous_functions(name_set, args, summary=summary)
+
+    if "exploit" in sections:
+        show_exploit_helper(path, elf, args, summary=summary)
+
+    if "gadgets" in sections:
+        # M2: never call `elf.libc`/`elf.libs` (would execute a patched copy
+        # of the target via pwntools). Static-only scan; libc section omitted.
+        show_gadgets(elf, args, libc=None, summary=summary)
+
+    if "plt" in sections:
+        banner("PLT (Procedure Linkage Table)")
+        plt = elf.plt
+        if plt:
+            rows = sorted(plt.items(), key=lambda x: x[1])
+            total = len(rows)
+            shown = rows if args.all else rows[:args.limit]
+            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            for name, addr in shown:
+                addr_line(addr, name, bits=elf.bits, funcs=funcs)
+            if not args.all and total > args.limit:
+                remaining_note(total - args.limit, args.limit)
+        else:
+            print(f"  {C.YELLOW}No PLT entries (likely a static binary){C.RESET}")
+
+    if "got" in sections:
+        banner("GOT (Global Offset Table)")
+        got = elf.got
+        if got:
+            rows = sorted(got.items(), key=lambda x: x[1])
+            total = len(rows)
+            shown = rows if args.all else rows[:args.limit]
+            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            for name, addr in shown:
+                addr_line(addr, name, color=C.MAGENTA, bits=elf.bits, funcs=funcs)
+            if not args.all and total > args.limit:
+                remaining_note(total - args.limit, args.limit)
+        else:
+            print(f"  {C.YELLOW}No GOT entries{C.RESET}")
+

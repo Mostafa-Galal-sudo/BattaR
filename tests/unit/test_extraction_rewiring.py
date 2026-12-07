@@ -93,8 +93,9 @@ def test_packer_path_uses_extracted_detect_packer_and_build_verdict(battar, monk
         seen["verdict"] += 1
         return real_verdict(*a, **k)
 
-    monkeypatch.setattr(battar, "detect_packer", detect_spy)
-    monkeypatch.setattr(battar, "build_verdict", verdict_spy)
+    import battar.formats.elf.analyzer as elf_analyzer
+    monkeypatch.setattr(elf_analyzer, "detect_packer", detect_spy)
+    monkeypatch.setattr(elf_analyzer, "build_verdict", verdict_spy)
     summary = {}
     args = type("A", (), dict(binary="x", section=None, all=True, limit=1000, min_len=4,
                               auto_offset=False, auto_offset_timeout=5, json=False, allow_target_execution=False))()
