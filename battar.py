@@ -564,10 +564,34 @@ def show_capa(capa_results, limit=25, all=False):
     print()
 
 
-def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=None):
-    banner("PACKER DETECTION")
+def analyze_packer(findings, verdict=None, diec_result=None, notes=None):
+    """Pure. Shape packer findings/verdict + notes. No rendering/`summary`."""
+    return {
+        "findings": list(findings or []),
+        "verdict": verdict,
+        "diec_result": diec_result,
+        "notes": list(notes or []),
+    }
+
+
+def update_summary_packer(summary, findings, verdict=None):
     if summary is not None:
         summary["packer_findings"] = len(findings)
+        if verdict is not None:
+            summary["packer_name"] = verdict["name"]
+            summary["packer_confidence"] = verdict["confidence"]
+            summary["packer_band"] = verdict["band"]
+    return summary
+
+
+def render_packer(result, *, findings=None, verdict=None, diec_result=None, notes=None):
+    """Rendering only. Same output as `show_packer(render=True)`; prints; no `summary`."""
+    findings = list(result.get("findings", findings or [])) if isinstance(result, dict) else list(findings or [])
+    verdict = result.get("verdict", verdict) if isinstance(result, dict) else verdict
+    diec_result = result.get("diec_result", diec_result) if isinstance(result, dict) else diec_result
+    notes = result.get("notes", notes) if isinstance(result, dict) else notes
+
+    banner("PACKER DETECTION")
 
     if verdict is not None:
         band_color = {"HIGH": C.RED, "MEDIUM": C.YELLOW, "LOW": C.RESET, "NONE": C.GREEN}[verdict["band"]]
@@ -581,10 +605,6 @@ def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=No
             note("via diec — " + ", ".join(diec_result["libraries"][:4]))
         for extra in (notes or []):
             note(extra)
-        if summary is not None:
-            summary["packer_name"] = verdict["name"]
-            summary["packer_confidence"] = verdict["confidence"]
-            summary["packer_band"] = verdict["band"]
         print()
 
     if not findings:
@@ -592,6 +612,16 @@ def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=No
         return
     for sev, msg in findings:
         print(f"  {badge(sev):<28}{C.BOLD}{msg}{C.RESET}")
+
+
+def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=None, *, render=True):
+    """Back-compatible wrapper: analyze + update `summary` + (optional) render."""
+    result = analyze_packer(findings, verdict=verdict, diec_result=diec_result, notes=notes)
+    update_summary_packer(summary, result["findings"], result["verdict"])
+    if render:
+        render_packer(result)
+    return result
+
 
 
 def analyze_dangerous_functions(name_set):
