@@ -1825,8 +1825,9 @@ def show_interesting_strings(rows, args, summary=None, *, render=True):
 
 
 
-def show_build_info_elf(path, elf):
-    banner("BUILD INFO")
+def analyze_build_info_elf(path, elf):
+    """No rendering. Returns `(comment, build_id)`. `.comment` read; `file` BuildID queried
+    (read-only; optional; failure -> None). Same info as rendering; no `summary`."""
     comment = None
     try:
         sec = elf.get_section_by_name(".comment")
@@ -1834,11 +1835,6 @@ def show_build_info_elf(path, elf):
             comment = sec.data().decode(errors="ignore").replace("\x00", " | ").strip(" |")
     except Exception:
         pass
-    if comment:
-        kv("Compiler", comment)
-    else:
-        kv("Compiler", "Unknown (no .comment section)", C.YELLOW)
-        note("Likely stripped, or built with a toolchain that doesn't emit this section")
 
     build_id = None
     try:
@@ -1848,7 +1844,30 @@ def show_build_info_elf(path, elf):
             build_id = m.group(1)
     except Exception:
         pass
+
+    return {"comment": comment, "build_id": build_id}
+
+
+def render_build_info_elf(result):
+    """Rendering only. Same output as `show_build_info_elf(render=True)`; prints; no analysis."""
+    banner("BUILD INFO")
+    comment = result["comment"]
+    if comment:
+        kv("Compiler", comment)
+    else:
+        kv("Compiler", "Unknown (no .comment section)", C.YELLOW)
+        note("Likely stripped, or built with a toolchain that doesn't emit this section")
+    build_id = result["build_id"]
     kv("Build ID", build_id if build_id else "Not present", C.CYAN if build_id else C.YELLOW)
+
+
+def show_build_info_elf(path, elf, *, render=True):
+    """Back-compatible wrapper: analyze + (optional) render."""
+    result = analyze_build_info_elf(path, elf)
+    if render:
+        render_build_info_elf(result)
+    return result
+
 
 
 def show_build_info_pe(pe):
