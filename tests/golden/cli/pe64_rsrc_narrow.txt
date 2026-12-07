@@ -12,7 +12,7 @@ battar — pe64_rsrc.exe
 ══════════════════════════════════════════════════════════════════════
  FILE INFO
 ══════════════════════════════════════════════════════════════════════
-  Type                  [!] 'file' utility not found on this system
+  Type                  <X>
   Size                  5,120 bytes (5.0 KB)
   Path                  <FIXTURES>\pe64_rsrc.exe
 

@@ -64,6 +64,8 @@ def normalize(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     for pattern, replacement in _PATH_SUBS:
         text = pattern.sub(replacement, text)
+    # `FILE INFO` `Type` depends on optional `file` utility; mask cross-platform.
+    text = re.sub(r"(?m)^(\s*Type\s+).*$", r"\1<X>", text)
     return text
 
 

@@ -12,7 +12,7 @@ battar — elf64_packed_like.elf
 ══════════════════════════════════════════════════════════════════════
  FILE INFO
 ══════════════════════════════════════════════════════════════════════
-  Type                  [!] 'file' utility not found on this system
+  Type                  <X>
   Size                  5,128 bytes (5.0 KB)
   Path                  <FIXTURES>\elf64_packed_like.elf
 

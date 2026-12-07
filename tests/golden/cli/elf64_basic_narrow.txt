@@ -12,7 +12,7 @@ battar — elf64_basic.elf
 ══════════════════════════════════════════════════════════════════════
  FILE INFO
 ══════════════════════════════════════════════════════════════════════
-  Type                  [!] 'file' utility not found on this system
+  Type                  <X>
   Size                  1,064 bytes (1.0 KB)
   Path                  <FIXTURES>\elf64_basic.elf
 

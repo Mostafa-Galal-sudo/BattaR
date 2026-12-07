@@ -12,7 +12,7 @@ battar — pe64_dotnet.exe
 ══════════════════════════════════════════════════════════════════════
  FILE INFO
 ══════════════════════════════════════════════════════════════════════
-  Type                  [!] 'file' utility not found on this system
+  Type                  <X>
   Size                  3,072 bytes (3.0 KB)
   Path                  <FIXTURES>\pe64_dotnet.exe
 

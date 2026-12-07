@@ -223,6 +223,8 @@ def test_error_cases(name, run_cli):
         text = _slashes(normalize(text))
         # `<PATH>` (Windows temp abs) vs `<FIXTURES>/...` (POSIX abs) -> placeholder
         text = re.sub(r"<PATH>|<FIXTURES>[^\s\"']*", "<X>", text)
+        # `FILE INFO` `Type` comes from the optional `file` utility; differs across platforms.
+        text = re.sub(r"(?m)^(\s*Type\s+).*$", r"\1<X>", text)
         return text
 
     assert canon(result.stdout) == canon(case["stdout"])

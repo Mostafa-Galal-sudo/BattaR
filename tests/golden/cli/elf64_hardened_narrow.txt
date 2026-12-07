@@ -12,7 +12,7 @@ battar — elf64_hardened.elf
 ══════════════════════════════════════════════════════════════════════
  FILE INFO
 ══════════════════════════════════════════════════════════════════════
-  Type                  [!] 'file' utility not found on this system
+  Type                  <X>
   Size                  1,336 bytes (1.3 KB)
   Path                  <FIXTURES>\elf64_hardened.elf
 
