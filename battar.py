@@ -594,20 +594,27 @@ def show_packer(findings, summary=None, verdict=None, diec_result=None, notes=No
         print(f"  {badge(sev):<28}{C.BOLD}{msg}{C.RESET}")
 
 
-def show_dangerous_functions(name_set, args, summary=None):
-    banner("DANGEROUS FUNCTIONS")
-    found = match_dangerous(name_set)
+def analyze_dangerous_functions(name_set):
+    """Pure. name_set -> sorted `(severity, name, note)`. No rendering/`summary`."""
+    return match_dangerous(name_set)
 
+
+def update_summary_dangerous_functions(summary, found):
     if summary is not None:
         summary["dangerous_count"] = len(found)
         summary["dangerous_top"] = min((f[0] for f in found), key=lambda s: SEV_ORDER.get(s, 4), default=None)
+    return summary
+
+
+def render_dangerous_functions(found, args):
+    """Rendering only. Same output as `show_dangerous_functions(render=True)`; prints; no `summary`."""
+    banner("DANGEROUS FUNCTIONS")
 
     if not found:
         print(f"  {C.GREEN}No commonly-dangerous function names found in imports/symbols{C.RESET}")
         note("This can also mean the binary is stripped — absence isn't proof of safety")
         return
 
-    found.sort(key=lambda x: SEV_ORDER.get(x[0], 4))
     total = len(found)
     shown = found if args.all else found[:args.limit]
     for sev, name, note_text in shown:
@@ -615,6 +622,16 @@ def show_dangerous_functions(name_set, args, summary=None):
         note(note_text)
     if not args.all and total > args.limit:
         remaining_note(total - args.limit, args.limit)
+
+
+def show_dangerous_functions(name_set, args, summary=None, *, render=True):
+    """Back-compatible wrapper: analyze + update `summary` + (optional) render."""
+    found = analyze_dangerous_functions(name_set)
+    update_summary_dangerous_functions(summary, found)
+    if render:
+        render_dangerous_functions(found, args)
+    return found
+
 
 
 def get_text_section(elf_obj):
