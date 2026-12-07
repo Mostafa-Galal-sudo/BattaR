@@ -360,7 +360,23 @@ GADGET_PATTERNS_32 = [
 
 
 
-def show_entropy(overall, section_entropies, args, summary=None):
+def analyze_entropy(overall, section_entropies):
+    """Pure. Returns an `EntropyResult`-shaped dict; no rendering, no `summary` mutation."""
+    return {"overall": overall, "section_entropies": section_entropies}
+
+
+def update_summary_entropy(summary, result):
+    """Copy `entropy` into `summary`; returns `summary` (or None)."""
+    if summary is not None:
+        summary["entropy"] = result["overall"]
+    return summary
+
+
+def render_entropy(result, args):
+    """Rendering only. Consumes `analyze_entropy` output; prints; no `summary`. Same output as `show_entropy(render=True)`."""
+    overall = result["overall"]
+    section_entropies = result["section_entropies"]
+
     banner("ENTROPY")
 
     color = C.RED if overall >= 7.2 else (C.YELLOW if overall >= 6.5 else C.GREEN)
@@ -372,9 +388,6 @@ def show_entropy(overall, section_entropies, args, summary=None):
         note("Moderately high — worth checking the individual sections below")
     else:
         note("Normal range for an unpacked binary with typical code/data/strings")
-
-    if summary is not None:
-        summary["entropy"] = overall
 
     if section_entropies:
         rows = sorted(section_entropies.items(), key=lambda x: x[1], reverse=True)
@@ -392,6 +405,13 @@ def show_entropy(overall, section_entropies, args, summary=None):
             remaining_note(total - args.limit, args.limit)
 
 
+def show_entropy(overall, section_entropies, args, summary=None, *, render=True):
+    """Back-compatible wrapper: analyze + update `summary` + (optional) render."""
+    result = analyze_entropy(overall, section_entropies)
+    update_summary_entropy(summary, result)
+    if render:
+        render_entropy(result, args)
+    return result
 
 
 def run_diec(path, timeout=20):
