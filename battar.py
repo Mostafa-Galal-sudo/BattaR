@@ -1724,12 +1724,20 @@ print(p.recvall(timeout=3))
 
 # `find_interesting_strings` extracted to `src/battar/analysis/strings.py`.
 
-def show_interesting_strings(rows, args, summary=None):
-    banner("INTERESTING STRINGS")
-    matches = find_interesting_strings(rows)
+def analyze_interesting_strings(rows):
+    """Pure. Filter `rows` -> matching `(tag, offset, text)`. No rendering/`summary`."""
+    return find_interesting_strings(rows)
 
+
+def update_summary_interesting_strings(summary, matches):
     if summary is not None:
         summary["interesting_count"] = len(matches)
+    return summary
+
+
+def render_interesting_strings(matches, args):
+    """Rendering only. Same output as `show_interesting_strings(render=True)`; prints; no `summary`."""
+    banner("INTERESTING STRINGS")
 
     if not matches:
         print(f"  {C.YELLOW}No URLs, IPs, paths, credential-like strings, or format-string "
@@ -1758,6 +1766,16 @@ def show_interesting_strings(rows, args, summary=None):
     note("Categories: PRIVATE_KEY, AWS_KEY, JWT, CRYPTO_WALLET, CREDENTIAL, SHELL_CMD, SQL_QUERY, "
          "FORMAT_STR, REGISTRY_KEY, GUID, USER_AGENT, URL, EMAIL, IP_PORT, IP, WIN_PATH, UNIX_PATH, "
          "BASE64_BLOB, HEX_BLOB")
+
+
+def show_interesting_strings(rows, args, summary=None, *, render=True):
+    """Back-compatible wrapper: analyze + update `summary` + (optional) render."""
+    matches = analyze_interesting_strings(rows)
+    update_summary_interesting_strings(summary, matches)
+    if render:
+        render_interesting_strings(matches, args)
+    return matches
+
 
 
 def show_build_info_elf(path, elf):
