@@ -567,7 +567,15 @@ def run_capa(path, timeout=_CAPA_TIMEOUT):
     return results
 
 
-def show_capa(capa_results, limit=25, all=False):
+def analyze_capa(capa_results):
+    """Pure. Shape `capa` results; `None` passthrough. No rendering. M4 `show_capa` truncation fix."""
+    if capa_results is None:
+        return None
+    return list(capa_results)
+
+
+def render_capa(capa_results, limit=25, all=False):
+    """Rendering only. Same output as `show_capa(render=True)`. `all`+`limit`. No `summary`."""
     if capa_results is None:
         return
     banner("CAPABILITIES (capa)")
@@ -585,6 +593,15 @@ def show_capa(capa_results, limit=25, all=False):
         print(f"  {C.GRAY}... {len(capa_results) - limit} more capabilities not shown "
               f"(use --all to show everything){C.RESET}")
     print()
+
+
+def show_capa(capa_results, limit=25, all=False, *, render=True):
+    """Back-compatible wrapper: analyze + (optional) render."""
+    result = analyze_capa(capa_results)
+    if render:
+        render_capa(result, limit=limit, all=all)
+    return result
+
 
 
 def analyze_packer(findings, verdict=None, diec_result=None, notes=None):
