@@ -14,7 +14,7 @@ battar — elf64_hardened.elf
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  1,336 bytes (1.3 KB)
-  Path                  <FIXTURES>\elf64_hardened.elf
+  Path                  <FIXTURES>/elf64_hardened.elf
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (checksec)

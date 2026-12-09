@@ -14,7 +14,7 @@ battar — elf64_basic.elf
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  1,064 bytes (1.0 KB)
-  Path                  <FIXTURES>\elf64_basic.elf
+  Path                  <FIXTURES>/elf64_basic.elf
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (checksec)

@@ -66,6 +66,10 @@ def normalize(text: str) -> str:
         text = pattern.sub(replacement, text)
     # `FILE INFO` `Type` depends on optional `file` utility; mask cross-platform.
     text = re.sub(r"(?m)^(\s*Type\s+).*$", r"\1<X>", text)
+    # canonicalize Windows `\` vs POSIX `/` INSIDE normalized placeholder paths
+    def _slash_placeholder(match):
+        return match.group(0).replace("\\", "/")
+    text = re.sub(r"<(FIXTURES|ROOT|PATH)>[\\/][^\s\"']*", _slash_placeholder, text)
     return text
 
 
@@ -329,21 +333,54 @@ def main() -> int:
                         help="compare against the committed baseline instead of writing it")
     args = parser.parse_args()
 
-    captured = capture()
     baseline_path = GOLDEN / "baseline.json"
-    rendered = json.dumps(captured, indent=2, sort_keys=True) + "\n"
+    cli_dir = GOLDEN / "cli"
 
     if args.check:
+        # `--check` must NOT mutate the working tree. `capture()` rewrites
+        # `cli/*.txt`; snapshot + restore + compare against the generated.
         if not baseline_path.is_file():
             print("baseline.json missing; run without --check first", file=sys.stderr)
             return 1
-        existing = baseline_path.read_text(encoding="utf-8")
-        if existing != rendered:
-            print("BASELINE DRIFT: tests/golden/baseline.json would change", file=sys.stderr)
+        saved_baseline = baseline_path.read_text(encoding="utf-8")
+        cli_dir.mkdir(parents=True, exist_ok=True)
+        saved_cli = {p.name: p.read_text(encoding="utf-8") for p in cli_dir.glob("*.txt") if p.is_file()}
+
+        try:
+            captured = capture()
+        finally:
+            pass
+        rendered = json.dumps(captured, indent=2, sort_keys=True) + "\n"
+        generated_cli = {p.name: p.read_text(encoding="utf-8") for p in cli_dir.glob("*.txt") if p.is_file()}
+
+        # restore working tree
+        for p in cli_dir.glob("*.txt"):
+            if p.name in saved_cli:
+                p.write_text(saved_cli[p.name], encoding="utf-8")
+            else:
+                p.unlink()
+        for name, content in saved_cli.items():
+            (cli_dir / name).write_text(content, encoding="utf-8")
+        baseline_path.write_text(saved_baseline, encoding="utf-8")  # harmless; check doesn't write baseline
+
+        ok_baseline = saved_baseline == rendered
+        ok_cli = saved_cli == generated_cli
+        if not ok_baseline or not ok_cli:
+            which = []
+            if not ok_baseline:
+                which.append("baseline.json")
+            if not ok_cli:
+                diffs = sorted(set(saved_cli) ^ set(generated_cli)) + sorted(
+                    k for k in saved_cli.keys() & generated_cli.keys() if saved_cli[k] != generated_cli[k]
+                )
+                which.append("cli: " + ", ".join(diffs))
+            print("BASELINE DRIFT: " + "; ".join(which), file=sys.stderr)
             return 1
         print("baseline matches")
         return 0
 
+    captured = capture()
+    rendered = json.dumps(captured, indent=2, sort_keys=True) + "\n"
     baseline_path.write_text(rendered, encoding="utf-8")
     print(f"wrote {baseline_path.relative_to(ROOT)} and {len(CLI_CASES)} CLI snapshots")
     print(f"json reports: {len(JSON_FIXTURES)} fixtures")

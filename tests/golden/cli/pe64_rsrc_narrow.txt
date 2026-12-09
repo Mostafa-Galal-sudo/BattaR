@@ -14,7 +14,7 @@ battar — pe64_rsrc.exe
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  5,120 bytes (5.0 KB)
-  Path                  <FIXTURES>\pe64_rsrc.exe
+  Path                  <FIXTURES>/pe64_rsrc.exe
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (PE)

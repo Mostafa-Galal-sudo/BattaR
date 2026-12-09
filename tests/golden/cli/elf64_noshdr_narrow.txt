@@ -14,7 +14,7 @@ battar — elf64_noshdr.elf
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  4,616 bytes (4.5 KB)
-  Path                  <FIXTURES>\elf64_noshdr.elf
+  Path                  <FIXTURES>/elf64_noshdr.elf
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (checksec)

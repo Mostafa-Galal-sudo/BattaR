@@ -14,7 +14,7 @@ battar — pe64_basic.exe
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  2,048 bytes (2.0 KB)
-  Path                  <FIXTURES>\pe64_basic.exe
+  Path                  <FIXTURES>/pe64_basic.exe
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (PE)

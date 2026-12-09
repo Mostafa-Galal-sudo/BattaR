@@ -14,7 +14,7 @@ battar — elf64_packed_like.elf
 ══════════════════════════════════════════════════════════════════════
   Type                  <X>
   Size                  5,128 bytes (5.0 KB)
-  Path                  <FIXTURES>\elf64_packed_like.elf
+  Path                  <FIXTURES>/elf64_packed_like.elf
 
 ══════════════════════════════════════════════════════════════════════
  PROTECTIONS (checksec)
