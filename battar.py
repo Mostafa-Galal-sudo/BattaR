@@ -73,7 +73,9 @@ class AnalysisError(BattaRError):
 # M5: extracted ELF analyzer. Imported here (not at module top) because it
 # reads `_SRC`, rendering helpers, shared pure analysis, and this error
 # hierarchy. `battar.formats.elf.analyzer` lazily re-uses these at call time.
-from battar.formats.elf.analyzer import analyze_elf  # noqa: E402,F401
+from battar.formats.elf.analyzer import (  # noqa: E402,F401
+    analyze_elf, _render_print, _render_kv, _render_note, _render_banner,
+)
 from battar.formats.pe.analyzer import analyze_pe  # noqa: E402,F401  (M6)
 
 
@@ -1339,9 +1341,14 @@ def verify_with_alignment_retry(verify_fn, *args, ret_gadget=None, **kwargs):
     return False, f"{msg}; with alignment fix: {msg2}", False
 
 
-def show_exploit_helper(path, elf, args, summary=None):
+def _render_verification(render, ok, msg):
+    if render:
+        print_verification_result(ok, msg)
+
+
+def show_exploit_helper(path, elf, args, summary=None, *, render=True):
     global _DYNAMIC_AUTHORIZED
-    banner("EXPLOIT HELPER (ret2libc / ret2system)")
+    _render_banner(render, "EXPLOIT HELPER (ret2libc / ret2system)")
 
     # M2: compute authorization ONCE. Static analysis is unaffected.
     _dynamic_permitted_flag = _dynamic_permitted(args)
@@ -1383,25 +1390,25 @@ def show_exploit_helper(path, elf, args, summary=None):
         pop_rdi_libc_offset, pop_rdi_libc_fallback = _first_gadget_with_fallback(
             libc_gadgets, "pop rdi; ret", libc.path)
 
-    kv("system() in PLT", "Yes" if have_system else "No", C.GREEN if have_system else C.RED, key_width=26)
-    kv("\"/bin/sh\" in binary", "Yes" if binsh_addr else "No", C.GREEN if binsh_addr else C.YELLOW, key_width=26)
-    kv("puts()/printf() (leak)", "Yes" if (have_puts or have_printf) else "No",
+    _render_kv(render, "system() in PLT", "Yes" if have_system else "No", C.GREEN if have_system else C.RED, key_width=26)
+    _render_kv(render, "\"/bin/sh\" in binary", "Yes" if binsh_addr else "No", C.GREEN if binsh_addr else C.YELLOW, key_width=26)
+    _render_kv(render, "puts()/printf() (leak)", "Yes" if (have_puts or have_printf) else "No",
        C.GREEN if (have_puts or have_printf) else C.RED, key_width=26)
-    kv("Input function found", ", ".join(found_inputs) if found_inputs else "None found", C.CYAN, key_width=26)
-    kv("Local libc resolved", libc.path if libc else "No", C.GREEN if libc else C.YELLOW, key_width=26)
+    _render_kv(render, "Input function found", ", ".join(found_inputs) if found_inputs else "None found", C.CYAN, key_width=26)
+    _render_kv(render, "Local libc resolved", libc.path if libc else "No", C.GREEN if libc else C.YELLOW, key_width=26)
     if bits == 64:
-        kv("pop rdi; ret (binary)", hex(pop_rdi_bin) if pop_rdi_bin else "Not found", key_width=26,
+        _render_kv(render, "pop rdi; ret (binary)", hex(pop_rdi_bin) if pop_rdi_bin else "Not found", key_width=26,
            color=C.GREEN if pop_rdi_bin else C.YELLOW)
         if pop_rdi_bin_fallback:
-            note("Not in our own byte-scan — found via ROPgadget/ropper fallback instead")
+            _render_note(render, "Not in our own byte-scan — found via ROPgadget/ropper fallback instead")
         if pop_rdi_libc_fallback:
-            note("libc's pop rdi; ret also came from the ROPgadget/ropper fallback, not our own scan")
+            _render_note(render, "libc's pop rdi; ret also came from the ROPgadget/ropper fallback, not our own scan")
 
     if elf.pie:
-        note("PIE is enabled — the addresses below are file-relative. You'll need a separate "
+        _render_note(render, "PIE is enabled — the addresses below are file-relative. You'll need a separate "
              "leak of the binary's own base before they're valid at runtime (or test with ASLR off)")
     if elf.canary:
-        note("Stack canary is enabled — you'll need to leak or otherwise bypass it before "
+        _render_note(render, "Stack canary is enabled — you'll need to leak or otherwise bypass it before "
              "a raw offset overwrite like this will work")
 
     # ── Auto-offset (DYNAMIC; requires explicit authorization + TTY confirmation
@@ -1410,7 +1417,7 @@ def show_exploit_helper(path, elf, args, summary=None):
     _dynamic_permitted_now = False
     if args.auto_offset:
         if not _dynamic_permitted_flag:
-            print(f"\n  {C.YELLOW}[!] --auto-offset requested but NOT executed: requires explicit "
+            _render_print(render, f"\n  {C.YELLOW}[!] --auto-offset requested but NOT executed: requires explicit "
                   f"authorization via {DYNAMIC_EXECUTION_FLAG}. Static analysis continues.{C.RESET}")
             _record_execution(summary, requested=True, allowed=False, performed=False,
                               status="refused", reason=f"missing {DYNAMIC_EXECUTION_FLAG}",
@@ -1420,12 +1427,12 @@ def show_exploit_helper(path, elf, args, summary=None):
             _confirm = _confirm_dynamic_tty(f"--auto-offset will EXECUTE {os.path.basename(path)} locally "
                                             f"with a cyclic pattern. Continue?")
             if not _confirm:
-                print(f"\n  {C.YELLOW}[!] dynamic execution not confirmed (TTY 'yes' required). "
+                _render_print(render, f"\n  {C.YELLOW}[!] dynamic execution not confirmed (TTY 'yes' required). "
                       f"Skipping; static analysis continues.{C.RESET}")
                 _record_execution(summary, requested=True, allowed=False, performed=False,
                                   status="refused", reason="TTY confirmation not given")
             else:
-                print(f"\n  {C.YELLOW}[!] dynamic execution requested; checking environment...{C.RESET}")
+                _render_print(render, f"\n  {C.YELLOW}[!] dynamic execution requested; checking environment...{C.RESET}")
                 offset_value, msg = find_offset_dynamic(
                     path, elf, timeout=args.auto_offset_timeout, dynamic_authorized=True)
                 # `_dynamic_environment_safe(work)` was applied inside find_offset_dynamic;
@@ -1438,26 +1445,26 @@ def show_exploit_helper(path, elf, args, summary=None):
                                          else ("refused" if refused else "failed"),
                                   command=[path], cleaned_up=True, reason=msg)
                 if offset_value is not None:
-                    print(f"  {C.GREEN}[+] Detected OFFSET = {offset_value} ({msg}){C.RESET}")
+                    _render_print(render, f"  {C.GREEN}[+] Detected OFFSET = {offset_value} ({msg}){C.RESET}")
                 else:
-                    print(f"  {C.YELLOW}[!] Could not auto-detect an offset: {msg}{C.RESET}")
+                    _render_print(render, f"  {C.YELLOW}[!] Could not auto-detect an offset: {msg}{C.RESET}")
 
     if offset_value is not None:
         offset_line = f"OFFSET = {offset_value}              # auto-detected via --auto-offset"
     else:
         offset_line = "OFFSET = <FILL IN>          # bytes to reach the saved return address (use cyclic())"
         if not args.auto_offset:
-            note("Add --auto-offset + " + DYNAMIC_EXECUTION_FLAG +
+            _render_note(render, "Add --auto-offset + " + DYNAMIC_EXECUTION_FLAG +
                  " to authorize running the target and detect OFFSET automatically")
 
     can_verify = _dynamic_permitted_now and offset_value is not None
     if _dynamic_permitted_now and offset_value is not None:
         if elf.pie:
-            note("Skipping local auto-verify: PIE is enabled (needs an extra base leak this tool "
+            _render_note(render, "Skipping local auto-verify: PIE is enabled (needs an extra base leak this tool "
                  "doesn't automate)")
             can_verify = False
         elif bits != 64:
-            note("Skipping local auto-verify: only implemented for x86-64 targets right now")
+            _render_note(render, "Skipping local auto-verify: only implemented for x86-64 targets right now")
             can_verify = False
 
     # ── Strategy selection ──
@@ -1534,7 +1541,7 @@ def show_exploit_helper(path, elf, args, summary=None):
             summary["exploit_strategy"] = None
 
     if strategy is None and not strategy_c_ready and not strategy_d_ready:
-        print(f"\n  {C.YELLOW}No clear ret2system/ret2libc/execve path found — this binary may "
+        _render_print(render, f"\n  {C.YELLOW}No clear ret2system/ret2libc/execve path found — this binary may "
               f"need a different technique{C.RESET}")
         _DYNAMIC_AUTHORIZED = prev_authorized
         return
@@ -1544,7 +1551,7 @@ def show_exploit_helper(path, elf, args, summary=None):
     exit_addr = plt.get("exit", 0xdeadbeef)
 
     if strategy:
-        print(f"\n  {C.BOLD}{C.GREEN}Strategy {strategy}: "
+        _render_print(render, f"\n  {C.BOLD}{C.GREEN}Strategy {strategy}: "
               f"{'Direct ret2system (no leak needed)' if strategy == 'A' else 'Leak libc base, then ret2system'}"
               f"{C.RESET}\n")
 
@@ -1689,22 +1696,22 @@ p.interactive()
 """
 
         for line in script.strip("\n").split("\n"):
-            print(f"  {C.GRAY}{line}{C.RESET}")
+            _render_print(render, f"  {C.GRAY}{line}{C.RESET}")
 
         if bits == 64 and pop_rdi_bin is None:
-            note("No `pop rdi; ret` found in the binary's own .text — run with --section gadgets "
+            _render_note(render, "No `pop rdi; ret` found in the binary's own .text — run with --section gadgets "
                  "to search more broadly (including libc)")
 
         if can_verify and verify_ok is not None:
-            print_verification_result(verify_ok, verify_msg)
+            _render_verification(render, verify_ok, verify_msg)
 
     # ── Strategy C: raw execve syscall chain (no libc/system needed at all) ──
     if strategy_c_ready:
         label = " (bonus alternative)" if strategy else ""
-        print(f"\n  {C.BOLD}{C.GREEN}Strategy C{label}: raw execve(\"/bin/sh\") syscall chain "
+        _render_print(render, f"\n  {C.BOLD}{C.GREEN}Strategy C{label}: raw execve(\"/bin/sh\") syscall chain "
               f"— no libc/system() needed{C.RESET}\n")
         if syscall_gadgets_from_fallback:
-            note("One or more of these gadgets weren't in our own byte-scan — filled in via "
+            _render_note(render, "One or more of these gadgets weren't in our own byte-scan — filled in via "
                  "a ROPgadget/ropper fallback pass instead")
 
         if syscall_mode == "combined":
@@ -1753,23 +1760,23 @@ p.sendline(payload)
 p.interactive()
 """
         for line in script_c.strip("\n").split("\n"):
-            print(f"  {C.GRAY}{line}{C.RESET}")
-        note("This chain uses only gadgets found inside the binary itself — works even "
+            _render_print(render, f"  {C.GRAY}{line}{C.RESET}")
+        _render_note(render, "This chain uses only gadgets found inside the binary itself — works even "
              "without libc, and is unaffected by which libc version is on the target")
 
         if can_verify:
             ok, msg = verify_strategy_c(elf, offset_value, binsh_addr, syscall_gadgets, mode=syscall_mode)
-            print_verification_result(ok, msg)
+            _render_verification(render, ok, msg)
     elif bits == 64 and binsh_addr and not strategy:
         missing = [n for n in ["pop rax; ret", "pop rdi; ret", "pop rsi; ret", "pop rdx; ret", "syscall"]
                    if n not in bin_gadgets]
-        note(f"A raw execve() syscall chain would also work here, but these gadgets are "
+        _render_note(render, f"A raw execve() syscall chain would also work here, but these gadgets are "
              f"missing from the binary: {', '.join(missing)}")
 
     # ── Strategy D: open()+read()+write() flag-reading chain ──
     if strategy_d_ready:
         label = " (bonus alternative)" if (strategy or strategy_c_ready) else ""
-        print(f"\n  {C.BOLD}{C.GREEN}Strategy D{label}: open+read+write \"{flag_name}\" — "
+        _render_print(render, f"\n  {C.BOLD}{C.GREEN}Strategy D{label}: open+read+write \"{flag_name}\" — "
               f"no libc/system() and no shell needed{C.RESET}\n")
 
         if syscall_mode == "combined":
@@ -1813,22 +1820,22 @@ p.sendline(payload)
 print(p.recvall(timeout=3))
 """
         for line in script_d.strip("\n").split("\n"):
-            print(f"  {C.GRAY}{line}{C.RESET}")
-        note(f"Found the string {flag_name!r} in the binary and a writable .bss buffer at "
+            _render_print(render, f"  {C.GRAY}{line}{C.RESET}")
+        _render_note(render, f"Found the string {flag_name!r} in the binary and a writable .bss buffer at "
              f"{hex(bss_addr)} to read into")
-        note("Assumes the target file gets file descriptor 3 (the next free one after "
+        _render_note(render, "Assumes the target file gets file descriptor 3 (the next free one after "
              "stdin/stdout/stderr) — true unless the program already opened something else first")
-        note(f"The filename is relative — run this from the same directory as the binary "
+        _render_note(render, f"The filename is relative — run this from the same directory as the binary "
              f"(or wherever {flag_name!r} actually lives on the target)")
 
         if can_verify:
             ok, msg = verify_strategy_d(elf, offset_value, flag_addr, bss_addr, syscall_ret_g,
                                          syscall_gadgets, mode=syscall_mode)
-            print_verification_result(ok, msg)
+            _render_verification(render, ok, msg)
     elif bits == 64 and not strategy and not strategy_c_ready:
         flag_probe, flag_probe_name = find_flag_filename(path, elf)
         if flag_probe:
-            note(f"Found a possible flag filename ({flag_probe_name!r}) but couldn't build an "
+            _render_note(render, f"Found a possible flag filename ({flag_probe_name!r}) but couldn't build an "
                  f"open/read/write chain — missing syscall-arg gadgets and/or a writable .bss section")
 
 

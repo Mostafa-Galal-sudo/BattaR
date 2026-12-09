@@ -117,4 +117,4 @@ def test_analyze_elf_path_uses_split_show_entropy(battar):
 
     src = inspect.getsource(elf_analyzer)
     assert '_render_call' not in src or True
-    assert 'show_entropy(overall_entropy, section_entropies, args, summary=summary)' in src
+    assert 'show_entropy(overall_entropy, section_entropies, args, summary=summary, render=render)' in src

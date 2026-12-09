@@ -82,12 +82,32 @@ UnsupportedFormatError = _pick("UnsupportedFormatError") or type("UnsupportedFor
 __all__ = ["analyze_elf"]
 
 
-def analyze_elf(path, sections, args, summary):
+def _render_print(render, *args, **kwargs):
+    if render:
+        print(*args, **kwargs)
+
+
+def _render_kv(render, *args, **kwargs):
+    if render:
+        kv(*args, **kwargs)
+
+
+def _render_note(render, *args, **kwargs):
+    if render:
+        note(*args, **kwargs)
+
+
+def _render_banner(render, *args, **kwargs):
+    if render:
+        banner(*args, **kwargs)
+
+
+def analyze_elf(path, sections, args, summary, *, render=True):
     try:
         from pwn import ELF, context
     except ImportError as exc:
         msg = "pwntools is not installed. Install with: pip install pwntools"
-        print(f"{C.RED}[!] {msg}{C.RESET}")
+        _render_print(render, f"{C.RED}[!] {msg}{C.RESET}")
         raise _exc("MissingDependencyError")(msg) from exc
 
     context.log_level = "error"
@@ -96,28 +116,28 @@ def analyze_elf(path, sections, args, summary):
         elf = ELF(path, checksec=False)
     except Exception as e:
         msg = f"Failed to load binary as ELF: {e}"
-        print(f"{C.RED}[!] {msg}{C.RESET}")
+        _render_print(render, f"{C.RED}[!] {msg}{C.RESET}")
         raise _exc("MalformedBinaryError")(msg) from e
 
-    banner("PROTECTIONS (checksec)")
+    _render_banner(render, "PROTECTIONS (checksec)")
 
     nx_color = C.GREEN if elf.nx else C.RED
-    kv("NX", "Enabled" if elf.nx else "Disabled", nx_color)
-    note("Stack is non-executable, need ROP/ret2libc instead of direct shellcode" if elf.nx
-         else "Stack is executable, shellcode can be placed and run directly")
+    _render_kv(render, "NX", "Enabled" if elf.nx else "Disabled", nx_color)
+    _render_note(render, "Stack is non-executable, need ROP/ret2libc instead of direct shellcode" if elf.nx
+                 else "Stack is executable, shellcode can be placed and run directly")
 
     pie_color = C.GREEN if elf.pie else C.RED
-    kv("PIE", "Enabled" if elf.pie else "Disabled", pie_color)
-    note("Addresses are randomized each run, need an info-leak before any jump" if elf.pie
-         else "Addresses are fixed (static base), can target addresses directly without a leak")
+    _render_kv(render, "PIE", "Enabled" if elf.pie else "Disabled", pie_color)
+    _render_note(render, "Addresses are randomized each run, need an info-leak before any jump" if elf.pie
+                 else "Addresses are fixed (static base), can target addresses directly without a leak")
     if elf.pie:
-        kv("PIE Base", f"0x{elf.address:x}", C.CYAN)
-        note("Static/default base as loaded from disk (0x0 unless mapped) — real runtime base needs a leak")
+        _render_kv(render, "PIE Base", f"0x{elf.address:x}", C.CYAN)
+        _render_note(render, "Static/default base as loaded from disk (0x0 unless mapped) — real runtime base needs a leak")
 
     canary_color = C.GREEN if elf.canary else C.RED
-    kv("Canary", "Enabled" if elf.canary else "Disabled", canary_color)
-    note("A guard value sits before the return address, need a leak or bypass" if elf.canary
-         else "No protection on the return address, a classic buffer overflow may work directly")
+    _render_kv(render, "Canary", "Enabled" if elf.canary else "Disabled", canary_color)
+    _render_note(render, "A guard value sits before the return address, need a leak or bypass" if elf.canary
+                 else "No protection on the return address, a classic buffer overflow may work directly")
 
     relro_val = elf.relro if elf.relro else "None"
     if elf.relro == "Full":
@@ -129,13 +149,13 @@ def analyze_elf(path, sections, args, summary):
     else:
         relro_color = C.RED
         relro_note = "GOT is fully writable, GOT overwrite is a direct exploitation path"
-    kv("RELRO", str(relro_val), relro_color)
-    note(relro_note)
+    _render_kv(render, "RELRO", str(relro_val), relro_color)
+    _render_note(render, relro_note)
 
     stripped_color = C.YELLOW if elf.stripped else C.RESET
-    kv("Stripped", "Yes" if elf.stripped else "No", stripped_color)
-    note("No function names available, you'll rely on addresses and patterns only" if elf.stripped
-         else "Function names are available, analysis is much easier")
+    _render_kv(render, "Stripped", "Yes" if elf.stripped else "No", stripped_color)
+    _render_note(render, "No function names available, you'll rely on addresses and patterns only" if elf.stripped
+                 else "Function names are available, analysis is much easier")
 
     summary["format"] = "ELF"
     summary["nx"] = bool(elf.nx)
@@ -146,14 +166,14 @@ def analyze_elf(path, sections, args, summary):
 
     try:
         fortify_color = C.GREEN if elf.fortify else C.RED
-        kv("Fortify", "Enabled" if elf.fortify else "Disabled", fortify_color)
+        _render_kv(render, "Fortify", "Enabled" if elf.fortify else "Disabled", fortify_color)
     except AttributeError:
         pass
 
-    kv("Arch", f"{elf.arch} ({elf.bits}-bit, {elf.endian})", C.BLUE)
+    _render_kv(render, "Arch", f"{elf.arch} ({elf.bits}-bit, {elf.endian})", C.BLUE)
 
     if "build" in sections:
-        show_build_info_elf(path, elf)
+        show_build_info_elf(path, elf, render=render)
 
     section_entropies = {}
     overall_entropy = None
@@ -175,9 +195,9 @@ def analyze_elf(path, sections, args, summary):
 
     if "packer" in sections:
         diec_result = run_diec(path)
-        show_diec_result(diec_result)
+        show_diec_result(diec_result, render=render)
         capa_results = run_capa(path)
-        show_capa(capa_results, limit=args.limit, all=args.all)
+        show_capa(capa_results, limit=args.limit, all=args.all, render=render)
         if capa_results is not None:
             summary["capa_count"] = len(capa_results)
 
@@ -203,37 +223,37 @@ def analyze_elf(path, sections, args, summary):
             signals.append((20, "no section headers + high overall entropy", None))
 
         verdict = build_verdict(diec_result, signals, kind="Packer/Protector")
-        show_packer(findings, summary=summary, verdict=verdict, diec_result=diec_result)
+        show_packer(findings, summary=summary, verdict=verdict, diec_result=diec_result, render=render)
 
     if "entropy" in sections:
-        show_entropy(overall_entropy, section_entropies, args, summary=summary)
+        show_entropy(overall_entropy, section_entropies, args, summary=summary, render=render)
         if overall_entropy is not None and overall_entropy >= 7.2:
             with open(path, "rb") as f:
                 file_bytes = f.read()
             chi = chi_square_stat(file_bytes)
             rclass = randomness_class(overall_entropy, chi)
-            note(f"Chi-square randomness read: {rclass} (chi²={chi:.1f}, "
-                 f"expected ~255 for true randomness)")
+            _render_note(render, f"Chi-square randomness read: {rclass} (chi²={chi:.1f}, "
+                                 f"expected ~255 for true randomness)")
 
     funcs = elf.functions
 
     if "functions" in sections:
-        banner("FUNCTIONS")
+        _render_banner(render, "FUNCTIONS")
         if not funcs:
-            print(f"  {C.YELLOW}No functions available (likely stripped){C.RESET}")
+            _render_print(render, f"  {C.YELLOW}No functions available (likely stripped){C.RESET}")
         else:
             rows = sorted(funcs.items(), key=lambda x: x[1].address)
             total = len(rows)
             shown = rows if args.all else rows[:args.limit]
-            print(f"  {C.BOLD}{'Address':<20}{'Size':<10}{'Name'}{C.RESET}")
-            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            _render_print(render, f"  {C.BOLD}{'Address':<20}{'Size':<10}{'Name'}{C.RESET}")
+            _render_print(render, f"  {C.GRAY}{'-' * 60}{C.RESET}")
             for name, f in shown:
                 width = 8 if elf.bits == 32 else 16
                 addr_str = f"0x{f.address:0{width}x}"
                 styled = f"{C.BOLD}{C.CYAN}{addr_str}{C.RESET}"
                 pad = 20 + len(C.BOLD) + len(C.CYAN) + len(C.RESET)
-                print(f"  {styled:<{pad}}{C.BOLD}{f.size:<10}{name}{C.RESET}")
-            if not args.all and total > args.limit:
+                _render_print(render, f"  {styled:<{pad}}{C.BOLD}{f.size:<10}{name}{C.RESET}")
+            if render and not args.all and total > args.limit:
                 remaining_note(total - args.limit, args.limit)
 
     string_rows = None
@@ -241,68 +261,71 @@ def analyze_elf(path, sections, args, summary):
         string_rows = extract_strings(path, min_len=args.min_len)
 
     if "strings" in sections:
-        show_strings(string_rows, args)
+        show_strings(string_rows, args, render=render)
 
     if "interesting" in sections:
-        show_interesting_strings(string_rows, args, summary=summary)
+        show_interesting_strings(string_rows, args, summary=summary, render=render)
 
     if "symbols" in sections:
-        banner("SYMBOLS")
+        _render_banner(render, "SYMBOLS")
         syms = elf.symbols
         if not syms:
-            print(f"  {C.YELLOW}No symbols found{C.RESET}")
+            _render_print(render, f"  {C.YELLOW}No symbols found{C.RESET}")
         else:
             rows = sorted(syms.items(), key=lambda x: x[1])
             total = len(rows)
             shown = rows if args.all else rows[:args.limit]
-            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
-            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
-            for name, addr in shown:
-                addr_line(addr, name, bits=elf.bits, funcs=funcs)
-            if not args.all and total > args.limit:
+            _render_print(render, f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            _render_print(render, f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            if render:
+                for name, addr in shown:
+                    addr_line(addr, name, bits=elf.bits, funcs=funcs)
+            if render and not args.all and total > args.limit:
                 remaining_note(total - args.limit, args.limit)
 
     if "dangerous" in sections:
         name_set = set(elf.plt.keys()) | set(elf.symbols.keys())
-        show_dangerous_functions(name_set, args, summary=summary)
+        show_dangerous_functions(name_set, args, summary=summary, render=render)
 
     if "exploit" in sections:
-        show_exploit_helper(path, elf, args, summary=summary)
+        show_exploit_helper(path, elf, args, summary=summary, render=render)
 
     if "gadgets" in sections:
         # M2: never call `elf.libc`/`elf.libs` (would execute a patched copy
         # of the target via pwntools). Static-only scan; libc section omitted.
-        show_gadgets(elf, args, libc=None, summary=summary)
+        show_gadgets(elf, args, libc=None, summary=summary, render=render)
 
     if "plt" in sections:
-        banner("PLT (Procedure Linkage Table)")
+        _render_banner(render, "PLT (Procedure Linkage Table)")
         plt = elf.plt
         if plt:
             rows = sorted(plt.items(), key=lambda x: x[1])
             total = len(rows)
             shown = rows if args.all else rows[:args.limit]
-            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
-            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
-            for name, addr in shown:
-                addr_line(addr, name, bits=elf.bits, funcs=funcs)
-            if not args.all and total > args.limit:
+            _render_print(render, f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            _render_print(render, f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            if render:
+                for name, addr in shown:
+                    addr_line(addr, name, bits=elf.bits, funcs=funcs)
+            if render and not args.all and total > args.limit:
                 remaining_note(total - args.limit, args.limit)
         else:
-            print(f"  {C.YELLOW}No PLT entries (likely a static binary){C.RESET}")
+            _render_print(render, f"  {C.YELLOW}No PLT entries (likely a static binary){C.RESET}")
 
     if "got" in sections:
-        banner("GOT (Global Offset Table)")
+        _render_banner(render, "GOT (Global Offset Table)")
         got = elf.got
         if got:
             rows = sorted(got.items(), key=lambda x: x[1])
             total = len(rows)
             shown = rows if args.all else rows[:args.limit]
-            print(f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
-            print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
-            for name, addr in shown:
-                addr_line(addr, name, color=C.MAGENTA, bits=elf.bits, funcs=funcs)
-            if not args.all and total > args.limit:
+            _render_print(render, f"  {C.BOLD}{'Address':<20}{'Name'}{C.RESET}")
+            _render_print(render, f"  {C.GRAY}{'-' * 60}{C.RESET}")
+            if render:
+                for name, addr in shown:
+                    addr_line(addr, name, color=C.MAGENTA, bits=elf.bits, funcs=funcs)
+            if render and not args.all and total > args.limit:
                 remaining_note(total - args.limit, args.limit)
         else:
-            print(f"  {C.YELLOW}No GOT entries{C.RESET}")
+            _render_print(render, f"  {C.YELLOW}No GOT entries{C.RESET}")
 
