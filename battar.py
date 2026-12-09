@@ -436,10 +436,19 @@ def run_diec(path, timeout=20):
         # -i/--info forces diec to include the compiler/linker/protector/packer
         # breakdown; without it, some diec builds only print the bare file
         # format line (e.g. just "PE32") and skip everything else.
-        proc = subprocess.run([exe, "-i", path], capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(
+            [exe, "-i", path],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            shell=False,
+            errors="replace",
+        )
     except Exception:
         return None
-    out = proc.stdout.strip()
+    out = (proc.stdout or "").strip()
     if not out:
         return None
 
@@ -539,7 +548,16 @@ def run_capa(path, timeout=_CAPA_TIMEOUT):
     if not exe:
         return None
     try:
-        proc = subprocess.run([exe, "-j", path], capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(
+            [exe, "-j", path],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            shell=False,
+            errors="replace",
+        )
     except Exception:
         return None
     out = (proc.stdout or "").strip()
@@ -743,9 +761,17 @@ def _external_gadget_dump(binary_path, timeout=25):
 
     try:
         if rop_exe:
-            proc = subprocess.run([rop_exe, "--binary", binary_path, "--depth", "6"],
-                                   capture_output=True, text=True, timeout=timeout)
-            for line in proc.stdout.splitlines():
+            proc = subprocess.run(
+                [rop_exe, "--binary", binary_path, "--depth", "6"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                check=False,
+                shell=False,
+                errors="replace",
+            )
+            for line in (proc.stdout or "").splitlines():
                 line = line.strip()
                 if " : " not in line:
                     continue
@@ -757,9 +783,17 @@ def _external_gadget_dump(binary_path, timeout=25):
                 norm = "; ".join(p.strip() for p in insn.strip().rstrip(";").split(";") if p.strip())
                 result.setdefault(norm, []).append(addr)
         elif ropper_exe:
-            proc = subprocess.run([ropper_exe, "--file", binary_path, "--nocolor"],
-                                   capture_output=True, text=True, timeout=timeout)
-            for line in proc.stdout.splitlines():
+            proc = subprocess.run(
+                [ropper_exe, "--file", binary_path, "--nocolor"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                check=False,
+                shell=False,
+                errors="replace",
+            )
+            for line in (proc.stdout or "").splitlines():
                 line = line.strip()
                 if ":" not in line or not line.startswith("0x"):
                     continue
@@ -1913,7 +1947,16 @@ def analyze_build_info_elf(path, elf):
 
     build_id = None
     try:
-        out = subprocess.run(["file", path], capture_output=True, text=True).stdout
+        out = subprocess.run(
+            ["file", path],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            shell=False,
+            errors="replace",
+        ).stdout or ""
         m = re.search(r"BuildID\[\w+\]=([0-9a-fA-F]+)", out)
         if m:
             build_id = m.group(1)
@@ -2167,11 +2210,24 @@ def detect_filetype(path):
 def get_file_info(path):
     banner("FILE INFO")
     try:
-        out = subprocess.run(["file", path], capture_output=True, text=True).stdout.strip()
+        out = (subprocess.run(
+            ["file", path],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+            check=False,
+            shell=False,
+            errors="replace",
+        ).stdout or "").strip()
         info = out.split(":", 1)[1].strip() if ":" in out else out
         kv("Type", info)
     except FileNotFoundError:
         kv("Type", "[!] 'file' utility not found on this system", C.RED)
+    except subprocess.TimeoutExpired:
+        kv("Type", "[!] 'file' utility timed out", C.RED)
+    except OSError:
+        kv("Type", "[!] 'file' utility could not be run", C.RED)
 
     size = os.path.getsize(path)
     kv("Size", f"{size:,} bytes ({size / 1024:.1f} KB)")
