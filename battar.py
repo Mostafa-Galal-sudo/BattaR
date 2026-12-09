@@ -2413,7 +2413,7 @@ def _positive_int(min_value=0):
     return validator
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         prog="battar",
         description="Quick static recon for ELF & PE (exe) binaries"
@@ -2460,11 +2460,11 @@ def parse_args():
         help="Print the risk summary as a single JSON object instead of colored terminal "
              "output — for piping into a report generator or another tool"
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main():
-    args = parse_args()
+def main(argv=None):
+    args = parse_args(argv)
 
     if not args.json:
         intro_banner()
