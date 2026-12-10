@@ -86,7 +86,7 @@ def test_flags(battar, monkeypatch):
     args = _parse(
         battar, monkeypatch,
         ["/tmp/sample", "--all", "--json", "--auto-offset", "--limit", "0",
-         "--min-len", "1", "--auto-offset-timeout", "30"],
+         "--min-len", "1", "--auto-offset-timeout", "30", "--section", "exploit"],
     )
     assert args.all is True
     assert args.json is True
@@ -131,6 +131,61 @@ def test_invalid_arguments_exit_two(battar, monkeypatch, capsys, argv):
         battar.parse_args()
     assert excinfo.value.code == 2
     assert capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["/tmp/sample", "--auto-offset"],
+        ["/tmp/sample", "--auto-offset", "--section", "packer"],
+        ["/tmp/sample", "--auto-offset", "--section", "packer", "entropy"],
+        ["/tmp/sample", "--auto-offset", "--all"],
+        ["/tmp/sample", "--auto-offset", "--section", "packer", "--allow-target-execution"],
+    ],
+)
+def test_auto_offset_without_exploit_section_fails_fast(battar, monkeypatch, capsys, argv):
+    """Item 10: `--auto-offset` outside `--section exploit` exits 2 before analysis."""
+    monkeypatch.setattr("sys.argv", ["battar", *argv])
+    with pytest.raises(SystemExit) as excinfo:
+        battar.parse_args()
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "--auto-offset requires --section exploit" in err
+    assert "usage:" in err
+
+
+def test_auto_offset_invalid_combination_never_reaches_analysis(battar, tmp_path, monkeypatch):
+    """Fail-fast happens before the target is even checked."""
+    called = {"analysis": False}
+
+    def _boom(*args, **kwargs):  # pragma: no cover - must not run
+        called["analysis"] = True
+        raise AssertionError("analysis reached")
+
+    monkeypatch.setattr(battar, "analyze_elf", _boom)
+    monkeypatch.setattr(battar, "analyze_pe", _boom)
+    monkeypatch.setattr(battar, "detect_filetype", lambda p: (_ for _ in ()).throw(AssertionError("target inspected")))
+
+    with pytest.raises(SystemExit) as excinfo:
+        battar.main(["does-not-need-to-exist", "--auto-offset"])
+
+    assert excinfo.value.code == 2
+    assert called["analysis"] is False
+
+
+def test_auto_offset_valid_combinations_parse_unchanged(battar, monkeypatch):
+    for extra in (
+        ["--auto-offset", "--section", "exploit"],
+        ["--auto-offset", "--section", "exploit", "packer"],
+        ["--section", "exploit", "--auto-offset"],
+        ["--auto-offset", "--section", "exploit", "--allow-target-execution"],
+    ):
+        args = _parse(battar, monkeypatch, ["/tmp/sample", *extra])
+        assert args.auto_offset is True
+        assert "exploit" in args.section
+
+    args = _parse(battar, monkeypatch, ["/tmp/sample", "--section", "exploit"])
+    assert args.auto_offset is False
 
 
 # ---------------------------------------------------------------------------

@@ -2539,7 +2539,15 @@ def parse_args(argv=None):
         help="Print the risk summary as a single JSON object instead of colored terminal "
              "output — for piping into a report generator or another tool"
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+
+    # Fail fast: --auto-offset only applies to `--section exploit`; an invalid
+    # combination is an argument error (exit 2), checked before any analysis,
+    # target inspection, or dynamic-safety prompting happens.
+    if args.auto_offset and (not args.section or "exploit" not in args.section):
+        parser.error("--auto-offset requires --section exploit (nothing else can apply it)")
+
+    return args
 
 
 class _TeeStream:
