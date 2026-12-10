@@ -113,7 +113,6 @@ def test_docs_do_not_repeat_historical_overclaims_in_current_readme():
         "no guesswork",
         "single-file Python",
         "python 3.8",
-        "MIT license",
     ]
     for phrase in forbidden_current:
         assert phrase.lower() not in text.lower(), phrase

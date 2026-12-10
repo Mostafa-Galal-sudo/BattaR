@@ -321,3 +321,10 @@ to stderr (stdout stays clean for `--json`); see
 No original content was removed. The complete previous 672-line readme is
 preserved at [`docs/LEGACY_README.md`](docs/LEGACY_README.md); any historical
 claims in it are not assertions of current tested behavior.
+
+## License
+
+BattaR is released under the [MIT License](LICENSE). The verbatim license text
+is in [`LICENSE`](LICENSE); `pyproject.toml` `license = "MIT"`.
+Historical materials under `docs/LEGACY_README.md` are preserved verbatim and
+don't alter the current licence choice.

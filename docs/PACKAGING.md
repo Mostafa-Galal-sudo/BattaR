@@ -1,5 +1,13 @@
 # Packaging
 
+## Licence
+
+MIT. Root `LICENSE` contains the verbatim MIT license; `pyproject.toml`
+declares `license = "MIT"` and `license-files = ["LICENSE"]`, and
+`Readme.md` links the same licence. Metadata, file, and readme agree.
+`docs/LEGACY_README.md` is preserved verbatim and doesn't control current
+licence metadata.
+
 ## Source layout
 
 Source checkout:
