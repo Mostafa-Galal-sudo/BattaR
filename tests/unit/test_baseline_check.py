@@ -119,6 +119,25 @@ def test_normalized_view_collapses_which_placeholder_the_platform_recorded():
     assert '"file not found: <X>"' in normalized[0]["errors"]["missing_file_json"]["stdout"]
 
 
+def test_normalized_view_drops_exploit_and_risk_only_when_asked():
+    saved = {"json": {"elf64_basic.elf": {"format": "ELF", "entropy": 3.0,
+                                          "exploit": {"strategy": "A", "description": "execve"},
+                                          "risk": {"score": 4, "verdict": "MEDIUM"}}},
+             "risk": {"elf64_basic.elf": {"score": 4, "verdict": "MEDIUM"}}}
+    captured = {"json": {"elf64_basic.elf": {"format": "ELF", "entropy": 3.0,
+                                             "exploit": {"strategy": None, "description": None},
+                                             "risk": {"score": 3, "verdict": "MEDIUM"}}},
+                "risk": {"elf64_basic.elf": {"score": 3, "verdict": "MEDIUM"}}}
+
+    assert not capture_baseline.values_match(
+        capture_baseline._normalized_view(saved), capture_baseline._normalized_view(captured)
+    )
+    assert capture_baseline.values_match(
+        capture_baseline._normalized_view(saved, drop_environment_dependent=True),
+        capture_baseline._normalized_view(captured, drop_environment_dependent=True),
+    )
+
+
 def test_normalized_view_does_not_mutate_the_input():
     baseline = {"errors": {"bad_section": {"stderr": QUOTED_CHOICES, "stdout": ""}}}
     capture_baseline._normalized_view(baseline)

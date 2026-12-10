@@ -284,7 +284,17 @@ interpreter therefore prints `baseline matches (content); CLI snapshots not
 compared, environment differs: ...` instead of failing; content drift still
 exits 1. Floats in the compared content use a 1e-12 relative tolerance, because
 whole-file entropy comes from the platform libm and differs in the last bits;
-every other value is exact.
+every other value is exact. Some interpreter-generated noise is collapsed on
+both sides (argparse's `invalid choice` list quoting, which file placeholder
+`normalize()` recorded, pwntools' terminal-setup preamble in checks).
+
+When the capture environment differs, per-fixture `exploit` + `risk` (and the
+top-level risk mirror) are compared by the test suite instead of verbatim here:
+which concrete exploit is found, and which risk points follow, vary with libc
+and gadget discovery per platform. `tests/integration/test_golden.py` strips
+`exploit` + `risk`, checks exploit shape and `strategy`, checks risk with
+exploit-strategy compensation, and compares everything else exactly; on the
+capture host `--check` keeps nothing back.
 
 Packaging check:
 

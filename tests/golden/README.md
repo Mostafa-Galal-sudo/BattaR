@@ -12,7 +12,13 @@ compares **content** (JSON reports, risk, errors, CLI anchors) on any machine,
 and byte-compares the full `cli/*.txt` snapshots only on the capture
 environment; a different Python/toolchain or a `file` utility appearing on
 `PATH` is reported as environment drift, not as a failure. Real content drift
-still exits 1.
+still exits 1. Interpreter-owned noise is collapsed on both sides: argparse's
+`invalid choice` list quoting, which file placeholder `normalize()` recorded,
+and pwntools' terminal-setup preamble in checks. When the capture environment
+differs, per-fixture `exploit` + `risk` are checked by
+`tests/integration/test_golden.py` (exploit shape + `strategy`, risk with
+exploit-strategy compensation, everything else exact) rather than verbatim; on
+the capture host `--check` keeps nothing back.
 
 Floats inside the content are compared with a 1e-12 relative tolerance: the
 whole-file `entropy` value is a sum of `math.log` calls and its last bits come

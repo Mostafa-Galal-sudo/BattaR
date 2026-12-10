@@ -289,8 +289,17 @@ ARGPARSE_CHOICES_RE = re.compile(r"\(choose from [^)]*\)")
 ERROR_PATH_RE = re.compile(r"<PATH>|<FIXTURES>[^\s\"']*")
 
 
-def _normalized_view(baseline: dict) -> dict:
-    """Content view with interpreter-owned error wording collapsed to a placeholder."""
+def _normalized_view(baseline: dict, drop_environment_dependent: bool = False) -> dict:
+    """Content view with interpreter-owned wording collapsed to placeholders.
+
+    With ``drop_environment_dependent``, per-fixture ``exploit`` + ``risk`` (and
+    the top-level risk mirror) are omitted: which concrete exploit BattaR finds
+    and which risk points follow from it vary with libc/gadget discovery per
+    platform, which is why test_golden strips ``exploit`` + ``risk``,
+    validates exploit shape, checks ``strategy``, and checks risk with exploit
+    compensation instead of verbatim equality. Used by ``--check`` only when
+    the capture environment differs; on the capture host nothing is dropped.
+    """
     view = _content_view(baseline)
     errors = {}
     for name, case in view.get("errors", {}).items():
@@ -303,6 +312,15 @@ def _normalized_view(baseline: dict) -> dict:
                 case[field] = value
         errors[name] = case
     view["errors"] = errors
+    if drop_environment_dependent:
+        reports = {}
+        for name, report in view.get("json", {}).items():
+            report = dict(report)
+            report.pop("exploit", None)
+            report.pop("risk", None)
+            reports[name] = report
+        view["json"] = reports
+        view.pop("risk", None)
     return view
 
 
@@ -482,11 +500,14 @@ def main() -> int:
         baseline_path.write_text(saved_baseline, encoding="utf-8")  # harmless; check doesn't write baseline
 
         saved = json.loads(saved_baseline)
-        ok_baseline = values_match(_normalized_view(saved), _normalized_view(captured))
-        difference = None if ok_baseline else first_difference(
-            _normalized_view(captured), _normalized_view(saved)
-        )
+        # Ambient platform differences are recorded before deciding which
+        # comparison is meaningful.
         environment = _environment_diff(saved, captured)
+        drop_environment_dependent = bool(environment)
+        saved_view = _normalized_view(saved, drop_environment_dependent)
+        captured_view = _normalized_view(captured, drop_environment_dependent)
+        ok_baseline = values_match(saved_view, captured_view)
+        difference = None if ok_baseline else first_difference(captured_view, saved_view)
         # Full CLI text is byte-exact only on the capture environment (the
         # unanchored rows carry `file` output and library formatting). Anchors
         # are compared through baseline.json above and by the golden suite.
