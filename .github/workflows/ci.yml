@@ -52,7 +52,11 @@ jobs:
         run: python scripts/capture_baseline.py --check
 
       - name: Optional tool availability (informational)
-        run: python -c "from battar.integrations import probe_optional_tools; print([(r.tool, r.available) for r in probe_optional_tools()])"
+        continue-on-error: true
+        # `python -c` would otherwise pick up the root battar.py, which shadows
+        # the package; `src` must come first explicitly (nothing rewrites
+        # sys.path when `battar.py` itself is not executed).
+        run: python -c "import os, sys; sys.path.insert(0, os.path.abspath('src')); from battar.integrations import probe_optional_tools; print([(r.tool, r.available) for r in probe_optional_tools()])"
 
   package:
     name: wheel build + clean-venv smoke

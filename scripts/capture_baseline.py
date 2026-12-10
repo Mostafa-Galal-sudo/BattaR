@@ -276,6 +276,13 @@ def _content_view(baseline: dict) -> dict:
 # captured baseline. The committed baseline keeps the verbatim text as evidence.
 ARGPARSE_CHOICES_RE = re.compile(r"\(choose from [^)]*\)")
 
+# Free-form error output can name the offending file. Which placeholder
+# `normalize()` recorded depends on the platform: on Windows a JSON-escaped
+# `C:\\...` path can only match the `<PATH>` regex, while a POSIX absolute path
+# is claimed by `<FIXTURES>`. `tests/integration/test_golden.py::canon` applies
+# this same collapse; `--check` must not disagree with it.
+ERROR_PATH_RE = re.compile(r"<PATH>|<FIXTURES>[^\s\"']*")
+
 
 def _normalized_view(baseline: dict) -> dict:
     """Content view with interpreter-owned error wording collapsed to a placeholder."""
@@ -286,7 +293,9 @@ def _normalized_view(baseline: dict) -> dict:
         for field in ("stdout", "stderr"):
             value = case.get(field)
             if isinstance(value, str):
-                case[field] = ARGPARSE_CHOICES_RE.sub("(choose from <choices>)", value)
+                value = ARGPARSE_CHOICES_RE.sub("(choose from <choices>)", value)
+                value = ERROR_PATH_RE.sub("<X>", value)
+                case[field] = value
         errors[name] = case
     view["errors"] = errors
     return view

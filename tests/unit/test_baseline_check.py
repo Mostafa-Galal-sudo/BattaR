@@ -109,6 +109,16 @@ def test_normalized_view_keeps_every_other_error_detail():
     )
 
 
+def test_normalized_view_collapses_which_placeholder_the_platform_recorded():
+    saved = {"errors": {"missing_file_json": {"stdout": '{"error": "file not found: <PATH>"}', "stderr": ""}}}
+    captured_posix = {"errors": {"missing_file_json": {"stdout": '{"error": "file not found: <FIXTURES>/no-such-file.bin"}', "stderr": ""}}}
+    captured_windows = {"errors": {"missing_file_json": {"stdout": '{"error": "file not found: <PATH>"}', "stderr": ""}}}
+
+    normalized = [capture_baseline._normalized_view(x) for x in (saved, captured_posix, captured_windows)]
+    assert normalized[0] == normalized[1] == normalized[2]
+    assert '"file not found: <X>"' in normalized[0]["errors"]["missing_file_json"]["stdout"]
+
+
 def test_normalized_view_does_not_mutate_the_input():
     baseline = {"errors": {"bad_section": {"stderr": QUOTED_CHOICES, "stdout": ""}}}
     capture_baseline._normalized_view(baseline)
