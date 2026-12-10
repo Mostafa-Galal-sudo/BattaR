@@ -28,8 +28,13 @@ from datetime import datetime, timezone
 
 
 # M3: `src/battar/analysis/*` pure functions. battar.py stays standalone; add `src`.
+# The package must win over this file: an editable install or PYTHONPATH can put
+# `src` on sys.path *behind* the script directory, and then `import battar`
+# resolves to this file instead of the package, breaking `battar.reporting`.
 _SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
-if os.path.isdir(_SRC) and _SRC not in sys.path:
+if os.path.isdir(_SRC):
+    if _SRC in sys.path:
+        sys.path.remove(_SRC)
     sys.path.insert(0, _SRC)
 from battar.reporting.terminal import C, _clear_screen, banner, kv, note, remaining_note, badge, entropy_bar, SEV_COLOR  # noqa: E402,F401
 from battar.ui.animation import _sword_animation, _CuttingAnimation, intro_banner  # noqa: E402,F401
