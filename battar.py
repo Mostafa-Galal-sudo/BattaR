@@ -2542,6 +2542,62 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+class _TeeStream:
+    """A `sys.stdout` replacement that spools output to a real-fileno tempfile
+    and, when ``live`` is set, forwards every write immediately.
+
+    Successful output ordering and content are unchanged; what changes is *when*
+    output reaches the real terminal, and that nothing captured is lost on
+    teardown. `fileno()` returns the spool's file descriptor, which pwntools
+    needs; output another process writes straight to that descriptor would only
+    reach the spool, as before. All setup/teardown is owned by `main()`.
+    """
+
+    def __init__(self, spool, live=None):
+        self.spool = spool
+        self.live = live
+
+    # io.TextIOBase-style surface the prints and libraries inside analysis use.
+    @property
+    def encoding(self):
+        return getattr(self.spool, "encoding", "utf-8")
+
+    @property
+    def closed(self):
+        return self.spool.closed
+
+    def write(self, text):
+        if not isinstance(text, str):  # print() always sends str; be forgiving
+            text = str(text)
+        self.spool.write(text)
+        self.spool.flush()
+        if self.live is not None:
+            self.live.write(text)
+            self.live.flush()
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        try:
+            self.spool.flush()
+        except Exception:
+            pass
+        if self.live is not None:
+            try:
+                self.live.flush()
+            except Exception:
+                pass
+
+    def isatty(self):
+        return self.spool.isatty()
+
+    def fileno(self):
+        return self.spool.fileno()
+
+
 def main(argv=None):
     args = parse_args(argv)
     _configure_debug_logging()
@@ -2584,72 +2640,100 @@ def main(argv=None):
 
     # A real (tempfile-backed) stream, not io.StringIO — pwntools needs a
     # genuine file descriptor (.fileno()) for some of its terminal setup.
-    tmp = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
-    captured = ""
+    spool = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
     summary = {}
     typed_result = None
 
-    if not args.json:
+    # Streaming, lifecycle-safe capture:
+    #   * --json mode never lets inner output touch stdout; one JSON document at
+    #     the end (or in place of output on error); inner output still spools.
+    #   * non-JSON output is forwarded as it is produced when it can't corrupt
+    #     an in-place animation (not a TTY); on an interactive TTY it keeps the
+    #     previous buffered + cutting-animation presentation.
+    #   * on any crash, partial output already produced is still emitted
+    #     (replayed for buffered output; already streamed output is not repeated)
+    #     and teardown always runs; nothing captured is silently dropped.
+    streaming = not args.json and not real_stdout.isatty()
+    capture = _TeeStream(spool, live=real_stdout if streaming else None)
+    output_emitted = False
+
+    def _replay_captured():
+        """Replay spooled output once, in buffered non-JSON mode; no-op otherwise."""
+        nonlocal output_emitted
+        if output_emitted or args.json or streaming:
+            return
+        spool.seek(0)
+        real_stdout.write(spool.read())
+        real_stdout.flush()
+        output_emitted = True
+
+    if not args.json and not streaming:
         anim.start()
     try:
-        with contextlib.redirect_stdout(tmp):
-            print(f"{C.BOLD}{C.YELLOW}battar — {os.path.basename(path)}{C.RESET}")
+        try:
+            with contextlib.redirect_stdout(capture):
+                print(f"{C.BOLD}{C.YELLOW}battar — {os.path.basename(path)}{C.RESET}")
 
-            get_file_info(path)
+                get_file_info(path)
 
-            ftype = detect_filetype(path)
-            if ftype == "ELF":
-                analyze_elf(path, sections, args, summary)
-            elif ftype == "PE":
-                analyze_pe(path, sections, args, summary)
+                ftype = detect_filetype(path)
+                if ftype == "ELF":
+                    analyze_elf(path, sections, args, summary)
+                elif ftype == "PE":
+                    analyze_pe(path, sections, args, summary)
+                else:
+                    msg = "unsupported format — only ELF and PE (exe) are supported"
+                    print(f"{C.RED}[!] Unsupported format — this tool only supports ELF and PE (exe).{C.RESET}")
+                    raise UnsupportedFormatError(msg)
+
+                show_summary(summary)
+                typed_result = summary_to_analysis_result(path, summary, sections=sections)
+                print(f"\n{C.GREEN}[+] Recon completed.{C.RESET}\n")
+        except UnsupportedFormatError as e:
+            exit_code = 1
+            error = {"error": str(e), "error_type": "unsupported_format", "error_code": "UNSUPPORTED_FORMAT"}
+        except MalformedBinaryError as e:
+            exit_code = 1
+            error = {"error": str(e), "error_type": "malformed_binary", "error_code": "MALFORMED_BINARY"}
+        except MissingDependencyError as e:
+            exit_code = 1
+            error = {"error": str(e), "error_type": "missing_dependency", "error_code": "MISSING_DEPENDENCY"}
+        except BattaRError as e:
+            exit_code = 1
+            error = {"error": str(e), "error_type": "analysis_failed", "error_code": type(e).__name__}
+        except SystemExit as e:
+            # argparse uses SystemExit(2) before this point; anything here keeps its code,
+            # but is no longer re-labelled "unsupported format".
+            exit_code = e.code
+            error = {"error": f"analysis aborted (exit {e.code})", "error_type": "system_exit", "error_code": "SYSTEM_EXIT"}
+        except Exception as e:  # noqa: BLE001 - never silently swallow; surface as structured error
+            exit_code = 1
+            error = {"error": str(e), "error_type": "internal_error", "error_code": type(e).__name__}
+        except BaseException:
+            # Crash mid-run (KeyboardInterrupt, SystemExit hard, ...): output
+            # captured so far must not vanish; re-raise, teardown in `finally`.
+            try:
+                _replay_captured()
+            except Exception:
+                pass
+            raise
+
+        if args.json:
+            if exit_code:
+                print(json.dumps(error, indent=2))
             else:
-                msg = "unsupported format — only ELF and PE (exe) are supported"
-                print(f"{C.RED}[!] Unsupported format — this tool only supports ELF and PE (exe).{C.RESET}")
-                raise UnsupportedFormatError(msg)
+                print(json.dumps(build_legacy_json_from_result(typed_result), indent=2))
+        else:
+            _replay_captured()
 
-            show_summary(summary)
-            typed_result = summary_to_analysis_result(path, summary, sections=sections)
-            print(f"\n{C.GREEN}[+] Recon completed.{C.RESET}\n")
-    except UnsupportedFormatError as e:
-        exit_code = 1
-        error = {"error": str(e), "error_type": "unsupported_format", "error_code": "UNSUPPORTED_FORMAT"}
-    except MalformedBinaryError as e:
-        exit_code = 1
-        error = {"error": str(e), "error_type": "malformed_binary", "error_code": "MALFORMED_BINARY"}
-    except MissingDependencyError as e:
-        exit_code = 1
-        error = {"error": str(e), "error_type": "missing_dependency", "error_code": "MISSING_DEPENDENCY"}
-    except BattaRError as e:
-        exit_code = 1
-        error = {"error": str(e), "error_type": "analysis_failed", "error_code": type(e).__name__}
-    except SystemExit as e:
-        # argparse uses SystemExit(2) before this point; anything here keeps its code,
-        # but is no longer re-labelled "unsupported format".
-        exit_code = e.code
-        error = {"error": f"analysis aborted (exit {e.code})", "error_type": "system_exit", "error_code": "SYSTEM_EXIT"}
-    except Exception as e:  # noqa: BLE001 - never silently swallow; surface as structured error
-        exit_code = 1
-        error = {"error": str(e), "error_type": "internal_error", "error_code": type(e).__name__}
+        if exit_code:
+            sys.exit(exit_code)
     finally:
         try:
-            tmp.seek(0)
-            captured = tmp.read()
+            spool.close()
         except Exception:
             pass
-        tmp.close()
         anim.stop()
-
-    if args.json:
-        if exit_code:
-            print(json.dumps(error, indent=2))
-        else:
-            print(json.dumps(build_legacy_json_from_result(typed_result), indent=2))
-    else:
-        real_stdout.write(captured)
-        real_stdout.flush()
-
-    if exit_code:
-        sys.exit(exit_code)
 
 
 if __name__ == "__main__":
