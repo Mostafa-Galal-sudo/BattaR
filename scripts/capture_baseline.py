@@ -90,6 +90,11 @@ def run_cli(args, timeout=300):
     env["PYTHONUTF8"] = "1"
     env["PATH"] = os.path.dirname(sys.executable)
     env["PYTHONPATH"] = str(GUARDS)
+    # pwntools prints a `_curses.error` setupterm preamble to stderr when TERM
+    # can't be resolved; that depends on the calling shell, not BattaR output.
+    # The pytest suite already runs children with PWNLIB_NOTERM set (pwntools
+    # sets it itself once init fails); `--check` pins it for reproducibility.
+    env["PWNLIB_NOTERM"] = "1"
 
     proc = subprocess.run(
         [sys.executable, str(BATTAR_PY), *[str(a) for a in args]],
