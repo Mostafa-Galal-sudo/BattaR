@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -278,6 +279,59 @@ def _environment_diff(saved: dict, captured: dict) -> list[str]:
     return differences
 
 
+# Whole-file entropy is a sum of `math.log` calls, so the last bits of the value
+# come from the platform's libm and not from BattaR: the same fixture scores
+# 2.5677270346292733 on the Windows capture host and 2.5677270346292698 on the CI
+# Linux image (2e-15 relative). Floats are therefore compared with a 1e-12
+# relative tolerance while every other value stays exact; a genuine change in the
+# algorithm moves entropy by many orders of magnitude more than that. `--check`
+# and the golden suite share this one implementation so they cannot disagree.
+FLOAT_REL_TOL = 1e-12
+FLOAT_ABS_TOL = 1e-12
+
+
+def values_match(actual, expected) -> bool:
+    """Structural equality in which floats may differ within ``FLOAT_*_TOL``."""
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+    if isinstance(actual, float) or isinstance(expected, float):
+        if not (isinstance(actual, float) and isinstance(expected, float)):
+            return False
+        return math.isclose(actual, expected, rel_tol=FLOAT_REL_TOL, abs_tol=FLOAT_ABS_TOL)
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(
+            values_match(actual[key], expected[key]) for key in actual
+        )
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            values_match(left, right) for left, right in zip(actual, expected)
+        )
+    return actual == expected
+
+
+def first_difference(actual, expected, path: str = "$") -> str | None:
+    """Path and values of the first mismatch, for an actionable failure message."""
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        for key in sorted(set(actual) | set(expected), key=str):
+            if key not in actual or key not in expected:
+                return f"{path}.{key}: present on one side only"
+            found = first_difference(actual[key], expected[key], f"{path}.{key}")
+            if found:
+                return found
+        return None
+    if isinstance(actual, list) and isinstance(expected, list):
+        if len(actual) != len(expected):
+            return f"{path}: length {len(actual)} != {len(expected)}"
+        for index, (left, right) in enumerate(zip(actual, expected)):
+            found = first_difference(left, right, f"{path}[{index}]")
+            if found:
+                return found
+        return None
+    if values_match(actual, expected):
+        return None
+    return f"{path}: {actual!r} != {expected!r}"
+
+
 def capture() -> dict:
     if not BATTAR_PY.is_file():
         raise SystemExit("battar.py not found next to scripts/")
@@ -390,8 +444,12 @@ def main() -> int:
             (cli_dir / name).write_text(content, encoding="utf-8")
         baseline_path.write_text(saved_baseline, encoding="utf-8")  # harmless; check doesn't write baseline
 
-        ok_baseline = _content_view(json.loads(saved_baseline)) == _content_view(captured)
-        environment = _environment_diff(json.loads(saved_baseline), captured)
+        saved = json.loads(saved_baseline)
+        ok_baseline = values_match(_content_view(saved), _content_view(captured))
+        difference = None if ok_baseline else first_difference(
+            _content_view(captured), _content_view(saved)
+        )
+        environment = _environment_diff(saved, captured)
         # Full CLI text is byte-exact only on the capture environment (the
         # unanchored rows carry `file` output and library formatting). Anchors
         # are compared through baseline.json above and by the golden suite.
@@ -399,7 +457,7 @@ def main() -> int:
         if not ok_baseline or not ok_cli:
             which = []
             if not ok_baseline:
-                which.append("baseline.json")
+                which.append("baseline.json" + (f" ({difference})" if difference else ""))
             if not ok_cli:
                 diffs = sorted(set(saved_cli) ^ set(generated_cli)) + sorted(
                     k for k in saved_cli.keys() & generated_cli.keys() if saved_cli[k] != generated_cli[k]

@@ -14,6 +14,13 @@ environment; a different Python/toolchain or a `file` utility appearing on
 `PATH` is reported as environment drift, not as a failure. Real content drift
 still exits 1.
 
+Floats inside the content are compared with a 1e-12 relative tolerance: the
+whole-file `entropy` value is a sum of `math.log` calls and its last bits come
+from the platform's libm (`2.5677270346292733` on the Windows capture host,
+`2.5677270346292698` on a Linux CI image). Strings, integers, booleans, lists and
+key sets stay exact, and a genuine change in the entropy computation moves the
+value by far more than 1e-12.
+
 - `baseline.json`
   - `provenance`: SHA-256 of `battar.py` and of the fixture manifest, plus
     Python/pwntools/pefile versions and whether `file` was on `PATH` at capture

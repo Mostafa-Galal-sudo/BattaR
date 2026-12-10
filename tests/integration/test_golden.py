@@ -10,11 +10,15 @@ BattaR-owned JSON schema/values, so the suite stays robust to
 pwntools/pefile version drift in rows that are not under BattaR's control.
 The single environment-dependent value, ``exploit.strategy`` (which depends
 on whether a local libc is resolvable), is excluded from verbatim equality
-and its scoring effect is compensated for explicitly.
+and its scoring effect is compensated for explicitly. Floats elsewhere are
+compared with a 1e-12 relative tolerance because whole-file entropy is a sum of
+``math.log`` calls and libm differs across platforms in the last bits; every
+other value (strings, ints, bools, key sets, lists) is compared exactly.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -24,6 +28,15 @@ import pytest
 TESTS = Path(__file__).resolve().parents[1]
 FIXTURES = TESTS / "fixtures"
 GOLDEN = TESTS / "golden"
+
+# `--check` and these tests must answer the same question the same way, so both
+# use capture_baseline's comparison (exact values, 1e-12 relative float tolerance).
+_SCRIPT = TESTS.parent / "scripts" / "capture_baseline.py"
+_spec = importlib.util.spec_from_file_location("capture_baseline", _SCRIPT)
+capture_baseline = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(capture_baseline)
+values_match = capture_baseline.values_match
+first_difference = capture_baseline.first_difference
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -157,8 +170,9 @@ def test_json_report_matches_baseline(fixture, run_cli):
     assert set(report) == set(BASELINE["json_keys"][fmt]), (
         f"JSON key set drifted for {fixture}: {sorted(set(report) ^ set(expected))}"
     )
-    assert _comparable(report) == _comparable(expected), (
-        f"JSON values drifted for {fixture}"
+    assert values_match(_comparable(report), _comparable(expected)), (
+        f"JSON values drifted for {fixture}: "
+        f"{first_difference(_comparable(report), _comparable(expected))}"
     )
 
     # exploit is environment-dependent; validate shape, then compensate risk.

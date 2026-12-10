@@ -74,3 +74,47 @@ def test_committed_baseline_records_the_file_tool_fact():
     data = json.loads((Path(__file__).resolve().parents[1] / "golden" / "baseline.json")
                       .read_text(encoding="utf-8"))
     assert isinstance(data["provenance"]["file"], bool)
+
+
+# The observed CI drift: same fixture, last bits of `entropy` differ per libm.
+WINDOWS_ENTROPY = 2.5677270346292733
+LINUX_ENTROPY = 2.5677270346292698
+
+
+def test_values_match_tolerates_libm_drift_in_floats():
+    assert capture_baseline.values_match(
+        {"entropy": LINUX_ENTROPY}, {"entropy": WINDOWS_ENTROPY}
+    )
+    assert capture_baseline.first_difference(
+        {"entropy": LINUX_ENTROPY}, {"entropy": WINDOWS_ENTROPY}
+    ) is None
+
+
+def test_values_match_still_rejects_a_real_numeric_change():
+    assert not capture_baseline.values_match({"entropy": 2.5677271}, {"entropy": WINDOWS_ENTROPY})
+    assert not capture_baseline.values_match({"entropy": 2.56}, {"entropy": WINDOWS_ENTROPY})
+    assert "entropy" in capture_baseline.first_difference(
+        {"entropy": 2.56}, {"entropy": WINDOWS_ENTROPY}
+    )
+
+
+def test_values_match_is_exact_outside_floats():
+    assert not capture_baseline.values_match({"nx": True}, {"nx": 1})
+    assert not capture_baseline.values_match({"score": 6.0}, {"score": 6})
+    assert not capture_baseline.values_match({"relro": "Partial"}, {"relro": "partial"})
+    assert not capture_baseline.values_match({"a": [1, 2]}, {"a": [1, 2, 3]})
+    assert not capture_baseline.values_match({"a": 1}, {"a": 1, "b": 2})
+
+
+def test_values_match_walks_nested_structures():
+    saved = {"json": {"elf64_basic.elf": {"format": "ELF", "entropy": WINDOWS_ENTROPY,
+                                          "protections": {"nx": True}}}}
+    captured = {"json": {"elf64_basic.elf": {"format": "ELF", "entropy": LINUX_ENTROPY,
+                                             "protections": {"nx": True}}}}
+    assert capture_baseline.values_match(captured, saved)
+
+    captured["json"]["elf64_basic.elf"]["protections"]["nx"] = False
+    assert not capture_baseline.values_match(captured, saved)
+    assert capture_baseline.first_difference(captured, saved) == (
+        "$.json.elf64_basic.elf.protections.nx: False != True"
+    )

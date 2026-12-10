@@ -282,7 +282,9 @@ snapshots are compared only when the capture environment is identical
 (Python/pwntools/pefile versions and `file` availability). A different
 interpreter therefore prints `baseline matches (content); CLI snapshots not
 compared, environment differs: ...` instead of failing; content drift still
-exits 1.
+exits 1. Floats in the compared content use a 1e-12 relative tolerance, because
+whole-file entropy comes from the platform libm and differs in the last bits;
+every other value is exact.
 
 Packaging check:
 
