@@ -1,0 +1,89 @@
+name: CI
+
+# Same gates that are run locally before a commit:
+#   compile -> full pytest suite -> characterization baseline -> wheel build.
+# No step executes an analysed target; the suite's own guards enforce that.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+        exclude:
+          # One Windows lane is enough; the Linux lanes cover the version axes.
+          - os: windows-latest
+            python: "3.10"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install (editable, with test + parser extras)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,elf,pe]"
+
+      - name: Compile gate
+        run: python -m compileall -q battar.py src
+
+      - name: Full test suite
+        run: python -m pytest -q -p no:cacheprovider
+
+      - name: Characterization baseline
+        run: python scripts/capture_baseline.py --check
+
+      - name: Optional tool availability (informational)
+        run: python -c "from battar.integrations import probe_optional_tools; print([(r.tool, r.available) for r in probe_optional_tools()])"
+
+  package:
+    name: wheel build + clean-venv smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Build wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip wheel . --no-deps --wheel-dir dist
+
+      - name: Install into a clean venv (no extras, stdlib-only core)
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install dist/*.whl
+
+      - name: Smoke the installed entry points
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-venv/bin/battar" --help
+          "$RUNNER_TEMP/wheel-venv/bin/python" -c "import battar, battar_root; print(battar.__version__)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: battar-wheel
+          path: dist/*.whl
+          if-no-files-found: error
