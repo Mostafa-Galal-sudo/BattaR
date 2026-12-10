@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from battar.core import Confidence, Finding, RiskScore, RiskVerdict, Severity
+from battar.risk_schema import SummaryKey as K, get_summary_value as value
 
 RISK_V2_ENGINE = "v2"
 RISK_V2_VERSION = "2.0"
@@ -50,7 +51,7 @@ class RiskContribution:
 
 
 def _explicitly_false(summary: Mapping[str, Any], key: str) -> bool:
-    return key in summary and summary[key] is False
+    return key in summary and value(summary, key) is False
 
 
 def _contributions(summary: Mapping[str, Any], findings: Iterable[Finding]) -> list[RiskContribution]:
@@ -60,34 +61,34 @@ def _contributions(summary: Mapping[str, Any], findings: Iterable[Finding]) -> l
         if points > 0:
             contributions.append(RiskContribution(id=id, points=points, explanation=explanation))
 
-    fmt = summary.get("format", "?")
+    fmt = value(summary, K.FORMAT, "?")
     if fmt == "ELF":
-        if _explicitly_false(summary, "nx"):
+        if _explicitly_false(summary, K.NX):
             add(18, "elf.nx_disabled", "NX disabled: writable memory may be executable.")
-        if _explicitly_false(summary, "pie"):
+        if _explicitly_false(summary, K.PIE):
             add(8, "elf.pie_disabled", "PIE disabled: fixed image base.")
-        if _explicitly_false(summary, "canary"):
+        if _explicitly_false(summary, K.CANARY):
             add(14, "elf.canary_disabled", "Stack canary disabled.")
-        relro = summary.get("relro")
+        relro = value(summary, K.RELRO)
         if relro == "Partial":
             add(5, "elf.relro_partial", "RELRO is partial.")
         if relro == "None":
             add(8, "elf.relro_none", "RELRO is absent.")
-        if summary.get("stripped") is True:
+        if value(summary, K.STRIPPED) is True:
             add(2, "elf.stripped", "Symbols are stripped; analysis confidence is reduced.")
     elif fmt == "PE":
-        if _explicitly_false(summary, "aslr"):
+        if _explicitly_false(summary, K.ASLR):
             add(8, "pe.aslr_disabled", "ASLR disabled.")
-        if _explicitly_false(summary, "dep"):
+        if _explicitly_false(summary, K.DEP):
             add(14, "pe.dep_disabled", "DEP/NX disabled.")
-        if _explicitly_false(summary, "cfg"):
+        if _explicitly_false(summary, K.CFG):
             add(8, "pe.cfg_disabled", "Control Flow Guard disabled.")
 
-    entropy = summary.get("entropy")
+    entropy = value(summary, K.ENTROPY)
     if isinstance(entropy, (int, float)) and not isinstance(entropy, bool) and entropy >= 7.2:
         add(5, "entropy.high", "Overall entropy is high; packing/encryption is possible, not confirmed.")
 
-    packer_band = summary.get("packer_band")
+    packer_band = value(summary, K.PACKER_BAND)
     if isinstance(packer_band, str):
         packer_band = packer_band.upper()
     if packer_band in _PACKER_POINTS:
@@ -96,27 +97,29 @@ def _contributions(summary: Mapping[str, Any], findings: Iterable[Finding]) -> l
             f"packer.{str(packer_band).lower()}",
             f"Packer/protector verdict band is {packer_band}.",
         )
-    elif summary.get("packer_findings"):
+    elif value(summary, K.PACKER_FINDINGS):
         add(5, "packer.findings", "Packer/protector heuristic findings are present.")
 
-    if isinstance(summary.get("overlay_size", 0), int) and summary.get("overlay_size", 0) > 4096:
+    overlay_size = value(summary, K.OVERLAY_SIZE, 0)
+    if isinstance(overlay_size, int) and overlay_size > 4096:
         add(3, "pe.overlay" if fmt == "PE" else "overlay.large", "A large overlay is present.")
-    if isinstance(summary.get("tls_callbacks", 0), int) and summary.get("tls_callbacks", 0) > 0:
+    tls_callbacks = value(summary, K.TLS_CALLBACKS, 0)
+    if isinstance(tls_callbacks, int) and tls_callbacks > 0:
         add(4, "pe.tls_callbacks", "TLS callbacks are registered.")
-    if summary.get("has_signature") is False and packer_band in ("HIGH", "MEDIUM"):
+    if value(summary, K.HAS_SIGNATURE) is False and packer_band in ("HIGH", "MEDIUM"):
         add(4, "signature.absent", "Authenticode signature is absent; presence only, never validity.")
-    if summary.get("capa_count", 0):
+    if value(summary, K.CAPA_COUNT, 0):
         add(4, "capa.findings", "Additional capability matches were reported.")
 
-    dangerous_count = summary.get("dangerous_count", 0)
+    dangerous_count = value(summary, K.DANGEROUS_COUNT, 0)
     if isinstance(dangerous_count, int) and dangerous_count > 0:
-        top = summary.get("dangerous_top")
+        top = value(summary, K.DANGEROUS_TOP)
         top_key = top.upper() if isinstance(top, str) else ""
         add(_DANGEROUS_POINTS.get(top_key, 3), "dangerous_functions", "Dangerous API names are present.")
-    if summary.get("interesting_count"):
+    if value(summary, K.INTERESTING_COUNT):
         add(3, "interesting_strings", "Interesting strings are present.")
 
-    strategy = summary.get("exploit_strategy")
+    strategy = value(summary, K.EXPLOIT_STRATEGY)
     if strategy == "A":
         add(8, "exploit.strategy_a", "A direct exploitation strategy was identified; not confirmation.")
     elif strategy in ("B", "C", "D"):
@@ -177,7 +180,7 @@ def compute_risk_v2(
     ]
     if raw_score > MAX_SCORE:
         limitations.append(f"Raw contributions ({raw_score}) were capped at {MAX_SCORE}.")
-    if not summary.get("format") or summary.get("format") == "?":
+    if not value(summary, K.FORMAT) or value(summary, K.FORMAT) == "?":
         limitations.append("Binary format/protections are unknown.")
 
     return RiskScore(

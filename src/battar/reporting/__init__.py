@@ -9,6 +9,7 @@ from .legacy import (  # noqa: F401
     build_legacy_json,
     build_legacy_json_from_result,
     compute_risk_verdict,
+    findings_from_summary,
     summary_to_analysis_result,
 )
 from .json import SerializationError, jsonable, to_json  # noqa: F401

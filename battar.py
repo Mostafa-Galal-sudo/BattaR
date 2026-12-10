@@ -2305,7 +2305,12 @@ from battar.reporting.legacy import compute_risk_verdict  # noqa: E402,F401
 
 
 # build_json_report -> src/battar/reporting/legacy.py::build_legacy_json.
-from battar.reporting.legacy import build_legacy_json, build_json_report  # noqa: E402,F401
+from battar.reporting.legacy import (
+    build_legacy_json,
+    build_json_report,
+    build_legacy_json_from_result,
+    summary_to_analysis_result,
+)  # noqa: E402,F401
 
 
 def show_summary(summary):
@@ -2507,6 +2512,7 @@ def main(argv=None):
     tmp = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
     captured = ""
     summary = {}
+    typed_result = None
 
     if not args.json:
         anim.start()
@@ -2527,6 +2533,7 @@ def main(argv=None):
                 raise UnsupportedFormatError(msg)
 
             show_summary(summary)
+            typed_result = summary_to_analysis_result(path, summary, sections=sections)
             print(f"\n{C.GREEN}[+] Recon completed.{C.RESET}\n")
     except UnsupportedFormatError as e:
         exit_code = 1
@@ -2561,7 +2568,7 @@ def main(argv=None):
         if exit_code:
             print(json.dumps(error, indent=2))
         else:
-            print(json.dumps(build_json_report(path, summary), indent=2))
+            print(json.dumps(build_legacy_json_from_result(typed_result), indent=2))
     else:
         real_stdout.write(captured)
         real_stdout.flush()
