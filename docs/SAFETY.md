@@ -47,9 +47,10 @@ Explicitly dynamic execution is **not** sandboxed. Required gates:
 --auto-offset
 --allow-target-execution
 explicitly authorized isolated target
-interactive TTY confirmation
+interactive TTY confirmation when interactive (non-interactive runs rely on the explicit flag)
 _dynamic_permitted(args)
 _dynamic_environment_safe(work) == (True, [])
+_dynamic_policy_version / _DYNAMIC_POLICY_VERSION recorded
 cleanup
 ```
 
@@ -63,7 +64,10 @@ model output, generated exploit output, environment variable, or legacy flag.
 verified safe environment includes user-controlled isolation + process-level
 safeguards + resource limits appropriate to platform; it does not mean a
 sandbox. On Windows, unsupported checks refuse rather than pretend safety. No
-physical targets or production systems.
+physical targets or production systems. `_DYNAMIC_AUTHORIZED` is granted only
+inside `find_offset_dynamic`, after all gates; `_confirm_dynamic_tty()` returns
+true immediately for non-interactive runs because `--allow-target-execution`
+was already checked; interactive runs require a TTY `y`/`yes`.
 
 ## Operational checklist
 
@@ -91,4 +95,53 @@ certificate trust, CLR correctness, RF/CSI/PHY evidence, physical hardware,
 production testing, or M7/M8/M9 dynamic expansion.
 
 Use only on authorized research, defensive analysis, CTF, or isolated labs.
-See `docs/execution-path-inventory.md` + `docs/security.md`.
+See `docs/execution-path-inventory.md` + `docs/security.md` (pointer).
+
+## Verified enforcement
+
+`tests/security/test_zero_execution.py` + `tests/conftest.py` +
+`tests/guards/sitecustomize.py`. The child-process guard **detects execution
+attempts**, not only successful execution, across
+`subprocess.{Popen,run,call,check_output,check_call}`,
+`os.{system,exec*,spawn*,posix_spawn,fork,forkpty}`, pwntools `process`,
+`pwnlib.elf.elf.process`, `_patch_elf_and_read_maps`. No real target is
+executed in tests. `_DYNAMIC_AUTHORIZED` stays `False` outside separately
+gated dynamic tests. Child processes are `close()`d; temporary working dirs +
+core files are removed best-effort; `_DYNAMIC_AUTHORIZED` is restored.
+
+## Platform checks
+
+### Linux (`_dynamic_environment_safe`, `os.name != 'nt'`)
+
+Reads `/proc/sys/kernel/core_pattern`. Refuses if: unreadable; **piped to a
+handler** (`|...`, e.g. `systemd-coredump`, `apport`, `abrtd`); absolute
+pattern whose directory doesn't exist / isn't writable / isn't traversable;
+relative pattern without a verified private working dir; working dir not
+private `0700`/not writable; POSIX `resource` unavailable. Reads `RLIMIT_*`
+and applies `RLIMIT_CORE/FSIZE/CPU/AS/NOFILE`. **Not verified as a sandbox.**
+Unit tests use mocked `core_pattern`/paths/rlimits; real Linux kernel
+verification is separately recorded only when a real kernel run exists.
+
+### Windows
+
+`_dynamic_environment_safe()` returns `(False, [...Windows...])`. BattaR
+**refuses dynamic execution on Windows** because it cannot establish POSIX
+resource limits + core-pattern handling. No claim of equivalent isolation.
+On Windows `--auto-offset` is checked by argparse but dynamic execution is
+refused by policy; Windows-native dynamic execution was never proven.
+
+### Structured errors
+
+`UnsupportedFormatError`, `MalformedBinaryError`, `MissingDependencyError`,
+`AnalysisError`, `IntegrationError`, `DynamicExecutionRefused`,
+`BattaRFileNotFound`, `BattaRPermissionError`, `BattaRError`.
+
+JSON error shape is `{"error": <string>, "error_type": ..., "error_code": ...}`;
+no terminal noise on the JSON path; legacy `error` key is kept. Valid JSON
+only. Exit `0` success; `1` analysis/format/missing/permission/dependency
+failure; `2` argparse. Unrelated `SystemExit` is not re-labelled
+"unsupported format"; `UnsupportedFormatError` only for a genuinely unsupported
+container; `MalformedBinaryError` for a corrupt supported one. Risk v1 and
+legacy JSON are unchanged; ordinary output/rendering, PE limitations,
+signature presence vs validity, and static-execution safeguards are not
+silently changed.

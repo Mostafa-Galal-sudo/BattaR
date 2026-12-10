@@ -119,6 +119,39 @@ def test_docs_do_not_repeat_historical_overclaims_in_current_readme():
         assert phrase.lower() not in text.lower(), phrase
 
 
+def test_safety_policy_is_consolidated_with_short_pointers():
+    """Item 11: one authoritative safety document; no duplicated policy bodies."""
+    docs = ROOT / "docs"
+    authoritative = docs / "SAFETY.md"
+    text = authoritative.read_text(encoding="utf-8")
+
+    assert "single authoritative" in (docs / "security.md").read_text(encoding="utf-8")
+
+    security = (docs / "security.md").read_text(encoding="utf-8")
+    assert len(security.splitlines()) < 32, "security.md should be a short pointer"
+    assert "[**Safety and execution policy**](SAFETY.md)" in security
+    assert security.count("nothing is sandboxed") + security.count("No claim of sandboxing") <= 2
+    assert not re.search(r"RLIMIT_CORE|systemd-coredump", security), "duplicated policy in pointer"
+
+    readme = (docs / "README.md").read_text(encoding="utf-8")
+    assert readme.count("**Safety:**") == 1
+    assert "[Safety](SAFETY.md), the single authoritative safety document" in readme
+    assert "RLIMIT_CORE" not in readme
+
+    # Unique verified-enforcement + platform detail was merged, not dropped.
+    for phrase in (
+        "tests/security/test_zero_execution.py",
+        "RLIMIT_CORE/FSIZE/CPU/AS/NOFILE",
+        "returns `(False, [...Windows...])`",
+        "JSON error shape",
+    ):
+        assert phrase in text
+
+    # The original 672-line legacy document is untouched.
+    legacy = (docs / "LEGACY_README.md").read_text(encoding="utf-8")
+    assert len(legacy.splitlines()) == 672
+
+
 def test_docs_markdown_links_resolve():
     docs = [READme, *(ROOT / "docs").glob("*.md")]
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

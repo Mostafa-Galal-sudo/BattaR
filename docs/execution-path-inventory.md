@@ -7,16 +7,14 @@ this inventory is called on the static path.
 
 ## Hard invariant
 
-- `_DYNAMIC_AUTHORIZED` defaults `False`.
-- `_require_execution()` is called **immediately before** every spawn of
-  target-derived code; it raises `DynamicExecutionRefused` unless
-  `_DYNAMIC_AUTHORIZED` is `True`.
-- `_DYNAMIC_AUTHORIZED` becomes `True` **only** inside
-  `find_offset_dynamic(...)`/`show_exploit_helper`, after **all** of:
-  `--allow-target-execution` (explicit), `_dynamic_environment_safe()==(True,[])`,
-  `_confirm_dynamic_tty()==True`, and `args.auto_offset`. Restored on exit.
-- No environment variable or legacy flag grants authorization.
-- `sandboxed` is always `False`; a temp dir is not a sandbox.
+The single authoritative policy is [Safety and execution policy](SAFETY.md);
+this inventory lists call paths only. In short, `_DYNAMIC_AUTHORIZED` defaults
+`False`, is granted only after `find_offset_dynamic` checks `--auto-offset`,
+`--allow-target-execution`, `_dynamic_permitted`, `_dynamic_environment_safe`,
+`_confirm_dynamic_tty`, and is restored on exit; `_require_execution()` guards
+every target-derived spawn; nothing is sandboxed. No environment variable or
+legacy flag grants authorization. Gate names, platform checks, verified
+enforcement, operational checklist, and cleanup live in SAFETY.md.
 
 ## A. Spawns of the analyzed target (DYNAMIC only; gated)
 

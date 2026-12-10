@@ -38,10 +38,9 @@ and exact CLI sections are documented in the primary readme.
 
 - **M1 typed model:** `core`, `Evidence`, `Finding`, `ExecutionRecord`,
   `RiskScore`, schema `2.0.0`; legacy output preserved.
-- **M2 dynamic execution:** explicit `_DYNAMIC_AUTHORIZED`, `_require_execution`,
-  `_dynamic_permitted`, `_dynamic_environment_safe`, `_record_execution`, TTY
-  confirmation, `--allow-target-execution`, `_apply_dynamic_resource_limits`,
-  `_DYNAMIC_AUTHORIZED` restored. No sandboxing.
+- **M2 dynamic execution:** separately authorized, explicitly enabled, verified
+  isolated dynamic execution; no sandboxing. Single policy:
+  [Safety](SAFETY.md).
 - **M3 pure extraction:** pure `analyze_*`, rendering `render_*`, shared
   `show_*`, no rendering/subprocess/target execution in pure modules.
 - **M4 reporting:** terminal, JSON, legacy JSON, risk v1; output ordering +
@@ -84,6 +83,6 @@ truncation, error/partial behavior, legacy JSON, risk v1, PE limitations, and
 static-execution safeguards are not silently changed. `render=true` preserves
 render=true output + render=false no output + summary parity
 
-**Safety:** analysis does not execute the target. Only separately authorized,
-explicitly enabled, TTY-confirmed, verified-safe isolated dynamic analysis can
-run target-derived code; **nothing is sandboxed.** See [Safety](SAFETY.md).
+**Safety:** see [Safety](SAFETY.md), the single authoritative safety document.
+Short pointers: [security.md](security.md); call-path inventory:
+[execution-path-inventory.md](execution-path-inventory.md).
