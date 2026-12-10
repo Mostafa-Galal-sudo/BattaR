@@ -2113,13 +2113,80 @@ def addr_line(addr, name, color=C.CYAN, bits=64, funcs=None):
     print(f"  {styled}{fill}{C.BOLD}{name}{C.RESET}")
 
 
-def detect_filetype(path):
-    with open(path, "rb") as f:
-        magic = f.read(4)
-    if magic[:4] == b"\x7fELF":
+_DETECT_PREFIX_BYTES = 64
+_PE_E_LFANEW_OFFSET = 0x3C
+_MAX_DECLARED_PE_OFFSET = 1 * 1024 * 1024  # bounded; don't scan the whole file
+
+
+def _pe_signature_at_declared_offset(path, header: bytes) -> bool:
+    """Check `PE\\0\\0` at `e_lfanew`, reading at most four more bytes.
+
+    Never scans the file, never executes it, and rejects nonsensical offsets.
+    Failure (truncation, unreadable seek, nonsense header) is simply no match.
+    """
+    if len(header) < _PE_E_LFANEW_OFFSET + 4:
+        return False
+    pe_offset = int.from_bytes(header[_PE_E_LFANEW_OFFSET:_PE_E_LFANEW_OFFSET + 4], "little")
+    if pe_offset <= 0 or pe_offset > _MAX_DECLARED_PE_OFFSET:
+        return False
+    try:
+        if os.path.getsize(path) < pe_offset + 4:
+            return False
+        with open(path, "rb") as f:
+            f.seek(pe_offset)
+            return f.read(4) == b"PE\x00\x00"
+    except (OSError, ValueError):
+        return False
+
+
+def _optional_magic_format(path) -> str | None:
+    """Optional `python-magic` enhancement; absent/broken libmagic changes nothing."""
+    try:
+        import magic  # type: ignore[import-not-found]
+    except Exception:
+        return None
+    try:
+        described = magic.from_file(os.fsdecode(os.fspath(path)))
+        if isinstance(described, bytes):
+            described = described.decode("utf-8", "replace")
+        normalized = str(described or "").lower()
+    except Exception:
+        return None
+
+    if normalized.startswith("elf") or " elf " in normalized or "elf 32-bit" in normalized or "elf 64-bit" in normalized:
         return "ELF"
-    if magic[:2] == b"MZ":
+    pe_markers = (
+        "pe32", "pe32+", "pe32 plus", "ms-dos executable", "ms-dos binary",
+        "microsoft portable executable", "mono/.net assembly", "mono/.net", ".net assembly",
+    )
+    if any(marker in normalized for marker in pe_markers):
         return "PE"
+    return None
+
+
+def detect_filetype(path):
+    """ELF / PE / UNKNOWN by bounded byte checks; malformed `MZ` still routes to PE.
+
+    Checks in order: 4-byte ELF magic; `MZ`; PE `PE\\0\\0` at a bounded
+    `e_lfanew`; optional `python-magic` description. The target is read only;
+    no format check needs more than a short prefix plus, at most, four bytes at
+    the declared PE header location. Truncated/malformed supported containers
+    are still handed to their analyzer (which reports `MalformedBinaryError`);
+    anything unrecognized is UNKNOWN.
+    """
+    with open(path, "rb") as f:
+        header = f.read(_DETECT_PREFIX_BYTES)
+
+    if header[:4] == b"\x7fELF":
+        return "ELF"
+    if header[:2] == b"MZ":
+        return "PE"
+    if _pe_signature_at_declared_offset(path, header):
+        return "PE"
+
+    optional_format = _optional_magic_format(path)
+    if optional_format in ("ELF", "PE"):
+        return optional_format
     return "UNKNOWN"
 
 
