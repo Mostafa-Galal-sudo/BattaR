@@ -269,6 +269,29 @@ def _content_view(baseline: dict) -> dict:
     return view
 
 
+# argparse owns the "invalid choice" wording, not BattaR: CPython 3.10/3.13 quote
+# the choice list (`'build', 'packer', ...`) while 3.14.3 does not, so the same
+# behaviour produces two different stderr strings. The list itself is stable, the
+# quoting is not, so the comparison collapses it in both the saved and the freshly
+# captured baseline. The committed baseline keeps the verbatim text as evidence.
+ARGPARSE_CHOICES_RE = re.compile(r"\(choose from [^)]*\)")
+
+
+def _normalized_view(baseline: dict) -> dict:
+    """Content view with interpreter-owned error wording collapsed to a placeholder."""
+    view = _content_view(baseline)
+    errors = {}
+    for name, case in view.get("errors", {}).items():
+        case = dict(case)
+        for field in ("stdout", "stderr"):
+            value = case.get(field)
+            if isinstance(value, str):
+                case[field] = ARGPARSE_CHOICES_RE.sub("(choose from <choices>)", value)
+        errors[name] = case
+    view["errors"] = errors
+    return view
+
+
 def _environment_diff(saved: dict, captured: dict) -> list[str]:
     differences = []
     for key in VOLATILE_PROVENANCE:
@@ -445,9 +468,9 @@ def main() -> int:
         baseline_path.write_text(saved_baseline, encoding="utf-8")  # harmless; check doesn't write baseline
 
         saved = json.loads(saved_baseline)
-        ok_baseline = values_match(_content_view(saved), _content_view(captured))
+        ok_baseline = values_match(_normalized_view(saved), _normalized_view(captured))
         difference = None if ok_baseline else first_difference(
-            _content_view(captured), _content_view(saved)
+            _normalized_view(captured), _normalized_view(saved)
         )
         environment = _environment_diff(saved, captured)
         # Full CLI text is byte-exact only on the capture environment (the

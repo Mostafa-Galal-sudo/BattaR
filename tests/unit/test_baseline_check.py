@@ -76,6 +76,45 @@ def test_committed_baseline_records_the_file_tool_fact():
     assert isinstance(data["provenance"]["file"], bool)
 
 
+# CPython 3.10/3.13 quote the choice list; 3.14 does not. Same behaviour, two texts.
+QUOTED_CHOICES = (
+    "usage: battar [-h]\nbattar: error: argument --section/--sections: invalid choice: "
+    "'nope' (choose from 'build', 'packer', 'entropy')\n"
+)
+UNQUOTED_CHOICES = (
+    "usage: battar [-h]\nbattar: error: argument --section/--sections: invalid choice: "
+    "'nope' (choose from build, packer, entropy)\n"
+)
+
+
+def test_normalized_view_collapses_argparse_choice_wording():
+    saved = {"errors": {"bad_section": {"stdout": "", "stderr": QUOTED_CHOICES, "returncode": 2}}}
+    captured = {"errors": {"bad_section": {"stdout": "", "stderr": UNQUOTED_CHOICES, "returncode": 2}}}
+
+    assert capture_baseline._content_view(saved) != capture_baseline._content_view(captured)
+    assert capture_baseline.values_match(
+        capture_baseline._normalized_view(saved), capture_baseline._normalized_view(captured)
+    )
+    assert "(choose from <choices>)" in capture_baseline._normalized_view(saved)["errors"]["bad_section"]["stderr"]
+
+
+def test_normalized_view_keeps_every_other_error_detail():
+    saved = {"errors": {"empty_json": {"stdout": '{\n  "error": "unsupported format"\n}\n',
+                                       "stderr": "", "returncode": 1}}}
+    changed = {"errors": {"empty_json": {"stdout": '{\n  "error": "malformed binary"\n}\n',
+                                         "stderr": "", "returncode": 1}}}
+
+    assert not capture_baseline.values_match(
+        capture_baseline._normalized_view(saved), capture_baseline._normalized_view(changed)
+    )
+
+
+def test_normalized_view_does_not_mutate_the_input():
+    baseline = {"errors": {"bad_section": {"stderr": QUOTED_CHOICES, "stdout": ""}}}
+    capture_baseline._normalized_view(baseline)
+    assert baseline["errors"]["bad_section"]["stderr"] == QUOTED_CHOICES
+
+
 # The observed CI drift: same fixture, last bits of `entropy` differ per libm.
 WINDOWS_ENTROPY = 2.5677270346292733
 LINUX_ENTROPY = 2.5677270346292698
