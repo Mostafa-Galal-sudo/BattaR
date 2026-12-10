@@ -100,6 +100,10 @@ def parse_args(
         help="Goal for --section rop-chain: system | execve | orw | system(\"/bin/sh\") (no execution)"
     )
     parser.add_argument(
+        "--report", nargs=2, metavar=("html", "OUT.html"),
+        help="Write a self-contained HTML report rendering the same findings + summary; no external assets"
+    )
+    parser.add_argument(
         "--batch", metavar="GLOB",
         help="Analyze every file matching a directory/glob; with --json emit one JSON document per file"
     )
@@ -107,6 +111,14 @@ def parse_args(
 
     if not args.binary and not args.batch:
         parser.error("the following arguments are required: binary")
+
+    if args.report:
+        if str(args.report[0]).lower() != "html":
+            parser.error("--report currently supports only 'html'; usage: --report html OUT.html")
+        if args.batch:
+            parser.error("--report cannot be combined with --batch; render per-file or aggregate separately")
+        if not args.report[1]:
+            parser.error("--report html requires OUT.html")
 
     # Fail fast: --auto-offset only applies to `--section exploit`; an invalid
     # combination is an argument error (exit 2), checked before any analysis,

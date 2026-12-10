@@ -1,6 +1,21 @@
 # Optional read-only integrations
 
-## Optional read-only integrations
+## Shareable HTML report (feature item 9)
+
+```bash
+battar sample.elf --report html report.html
+```
+
+Renders the **same `AnalysisResult` / `summary` + findings already computed**
+for that invocation; it doesn't rerun analysis or target anything. One
+self-contained `.html` file; embedded CSS only; no external scripts, styles,
+fonts, images, links, network fetch; dynamic content HTML-escaped; sections
+cover binary, risk, selected summary, findings + evidence + locations, coverage,
+warnings, errors, execution record. Source printable secrets can appear in
+findings; share carefully. Existing output/JSON/risk unaffected when not
+requested. `--report html OUT.html`; `html` only; cannot combine with `--batch`;
+no hidden upload. Honesty: heuristics aren't confirmed vulnerabilities; no
+exploitation claims; no sandboxing claim. Python `render_html_report(result)`.
 
 ## Format-string offset auto-detection (feature item 4)
 

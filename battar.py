@@ -3104,6 +3104,22 @@ def _main_single(args):
 
                 show_summary(summary)
                 typed_result = summary_to_analysis_result(path, summary, sections=sections)
+
+                if getattr(args, "report", None):
+                    report_format, report_output = args.report
+                    if str(report_format).lower() != "html":  # parse_args checks CLI; keep library calls safe
+                        raise ValueError("--report currently supports only 'html'; usage: --report html OUT.html")
+                    output_path = Path(report_output)
+                    from battar.reporting.html_report import render_html_report
+
+                    rendered_html = render_html_report(
+                        typed_result,
+                        title=f"BattaR Analysis Report — {os.path.basename(path)}",
+                    )
+                    output_path.write_text(rendered_html, encoding="utf-8")
+                    if not args.json:
+                        note(f"Self-contained HTML report written to {output_path}; no external assets; nothing shared or uploaded")
+
                 print(f"\n{C.GREEN}[+] Recon completed.{C.RESET}\n")
         except UnsupportedFormatError as e:
             exit_code = 1
