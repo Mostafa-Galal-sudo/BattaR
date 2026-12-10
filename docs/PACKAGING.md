@@ -32,7 +32,8 @@ python -m pip wheel . --no-build-isolation --no-deps -w dist
 ```
 
 Build backend `setuptools.build_meta`. Requires `setuptools>=68`. Python
-`>=3.10`. Project version `0.1.0`. `__version__` matches. Package discovery
+`>=3.10`. Project version `0.1.0`, read dynamically from the single source
+`battar.__version__`; `battar --version` prints it. Package discovery
 finds `battar`, `battar.formats`, `battar.formats.elf`, `battar.formats.pe`,
 `battar.analysis`, `battar.reporting`, `battar.core`, `battar.ui`, and all
 other `src` packages. Package data/readme are included by setuptools readme

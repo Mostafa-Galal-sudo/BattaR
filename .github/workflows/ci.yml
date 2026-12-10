@@ -83,6 +83,7 @@ jobs:
       - name: Smoke the installed entry points
         run: |
           cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-venv/bin/battar" --version
           "$RUNNER_TEMP/wheel-venv/bin/battar" --help
           "$RUNNER_TEMP/wheel-venv/bin/python" -c "import battar, battar_root; print(battar.__version__)"
 

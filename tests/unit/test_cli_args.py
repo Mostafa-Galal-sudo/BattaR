@@ -45,6 +45,28 @@ def test_all_section_choices_are_complete(battar):
     assert battar.DEFAULT_LIMIT == 40
 
 
+def test_version_exits_zero_and_prints_the_package_version(battar, capsys):
+    """`battar --version` prints ``__version__`` and needs no target binary."""
+    import battar as package
+
+    assert battar.__version__ == package.__version__
+
+    with pytest.raises(SystemExit) as excinfo:
+        battar.parse_args(["--version"])
+
+    assert excinfo.value.code == 0
+    printed = capsys.readouterr().out.strip()
+    assert printed == package.__version__
+
+
+def test_version_via_main_needs_no_target(battar, capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        battar.main(["--version"])
+
+    assert excinfo.value.code == 0
+    assert capsys.readouterr().out.strip() == battar.__version__
+
+
 # ---------------------------------------------------------------------------
 # accepted forms
 # ---------------------------------------------------------------------------

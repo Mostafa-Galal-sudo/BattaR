@@ -36,6 +36,7 @@ if os.path.isdir(_SRC):
     if _SRC in sys.path:
         sys.path.remove(_SRC)
     sys.path.insert(0, _SRC)
+from battar import __version__  # noqa: E402
 from battar.reporting.terminal import C, _clear_screen, banner, kv, note, remaining_note, badge, entropy_bar, SEV_COLOR  # noqa: E402,F401
 from battar.ui.animation import _sword_animation, _CuttingAnimation, intro_banner  # noqa: E402,F401
 
@@ -2491,6 +2492,10 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         prog="battar",
         description="Quick static recon for ELF & PE (exe) binaries"
+    )
+    parser.add_argument(
+        "--version", action="version", version=__version__,
+        help="Print the package version and exit",
     )
     parser.add_argument("binary", help="Path to the binary to analyze")
     parser.add_argument(

@@ -251,7 +251,7 @@ def test_help_exits_zero(run_cli):
     assert "usage:" in result.stdout
     for flag in ("--section", "--all", "--limit", "--min-len",
                  "--auto-offset", "--auto-offset-timeout", "--json",
-                 "--allow-target-execution"):
+                 "--allow-target-execution", "--version"):
         assert flag in result.stdout
     assert result.guard_log == []
 

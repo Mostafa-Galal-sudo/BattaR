@@ -305,7 +305,7 @@
         "-1"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --limit: must be >= 0, got -1\n",
+      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --limit: must be >= 0, got -1\n",
       "stdout": ""
     },
     "bad_min_len": {
@@ -315,7 +315,7 @@
         "0"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --min-len: must be >= 1, got 0\n",
+      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --min-len: must be >= 1, got 0\n",
       "stdout": ""
     },
     "bad_section": {
@@ -325,7 +325,7 @@
         "nope"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets)\n",
+      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets)\n",
       "stdout": ""
     },
     "empty_json": {
@@ -374,7 +374,7 @@
     "no_args": {
       "args": [],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: the following arguments are required: binary\n",
+      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: the following arguments are required: binary\n",
       "stdout": ""
     },
     "truncated_elf_json": {
@@ -975,7 +975,7 @@
   },
   "note": "Characterization baseline for the unmodified battar.py at M0. Regenerate with: python scripts/capture_baseline.py",
   "provenance": {
-    "battar_sha256": "f0e9e9c63cddb217ce64663928a81154e5b72c6ab9755ce17c6b606361c44420",
+    "battar_sha256": "bbf5f444d88206aec009e6876898137bf07ceb7ff513d708d05677a41ec42131",
     "file": false,
     "fixture_manifest_sha256": "03fc6dce24b707d3c42b3a7fc5160a2c3d243bb39ba5ce7e16c2c2b2fa252517",
     "pefile": "2024.8.26",
