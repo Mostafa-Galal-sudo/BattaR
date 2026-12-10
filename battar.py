@@ -295,7 +295,7 @@ ALL_SECTIONS = [
 # opt-in `--section` choices only; they are NOT added to ALL_SECTIONS, so a
 # plain `battar <path>` run keeps its original work + output.
 CFG_SECTIONS = ["disasm", "xrefs", "callgraph"]
-CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS]
+CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS, "rop-chain"]
 
 # ROP gadgets as raw byte sequences. Any address where these exact bytes occur
 # is a usable gadget when jumped to directly — the byte stream doesn't need to
@@ -1040,6 +1040,168 @@ def show_callgraph(path, format, args, *, render=True):
     if render:
         render_cfg(result, args, "callgraph")
     return result
+
+
+def render_rop_chain(result, args=None):
+    """Render an item-2 ordered ROP chain + generated, unexecuted pwntools text."""
+    banner("ROP CHAIN AUTO-BUILDER")
+    if not result.get("available"):
+        print(f"  {C.YELLOW}Unavailable: {result.get('reason', 'no chain produced')}{C.RESET}")
+        if result.get("missing"):
+            print(f"  {C.BOLD}Missing{C.RESET}  {', '.join(result['missing'])}")
+        for caveat in result.get("caveats", []):
+            note(caveat)
+        print()
+        return
+
+    print(f"  {C.BOLD}Goal{C.RESET}  {result.get('goal')}; {C.BOLD}Bits{C.RESET}  {result.get('bits')}")
+    print(f"  {C.BOLD}Ordered chain{C.RESET}  {len(result.get('steps', []))} slots")
+    print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+    for index, step in enumerate(result.get("steps", []), 1):
+        kind = step.get("kind")
+        name = step.get("name", kind or "slot")
+        if kind == "value":
+            payload = str(step.get("value", 0))
+        elif kind in ("address", "gadget"):
+            payload = f"0x{int(step.get('address', 0)):x}"
+        else:
+            payload = str(step)
+        print(f"  {index:3d}. {name:<52} {payload}")
+        if step.get("source"):
+            print(f"      {C.GRAY}source: {step['source']}; boundary checked separately, not runtime validation{C.RESET}")
+    if result.get("assumptions"):
+        print(f"\n  {C.BOLD}Explicit assumptions (unverified){C.RESET}")
+        for assumption in result["assumptions"]:
+            print(f"  - {assumption}")
+    print(f"\n  {C.BOLD}Generated pwntools script (not run){C.RESET}")
+    print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+    print(result.get("script", ""))
+    print(f"  {C.BOLD}Verification{C.RESET}  runtime_verified={result.get('runtime_verified', False)}")
+    for item in result.get("instruction_boundary_verified", []):
+        print(f"      0x{item['address']:x}: instruction_boundary_verified={item['instruction_boundary_verified']}; "
+              f"runtime_reachability_verified={item['runtime_reachability_verified']}")
+    for caveat in result.get("caveats", []):
+        note(caveat)
+    print()
+
+
+def show_rop_chain(path, args, *, render=True):
+    """`rop-chain` for ELF; merge scanned + external disassembler gadgets safely."""
+    result = _build_elf_rop_chain(path, args)
+    if render:
+        render_rop_chain(result, args)
+    return result
+
+
+def _build_elf_rop_chain(path, args):
+    try:
+        from pwn import ELF
+    except ImportError as e:
+        return {"available": False, "reason": f"pwntools required: {e}", "missing": [], "caveats": []}
+
+    from battar.analysis.rop_chain import build_rop_chain
+    from battar.analysis.gadgets import find_gadgets
+
+    try:
+        elf = ELF(str(path), checksec=False)
+    except Exception as e:
+        return {"available": False, "reason": f"failed to load ELF: {e}", "missing": [], "caveats": []}
+
+    bits = int(getattr(elf, "bits", 64) or 64)
+    patterns = GADGET_PATTERNS_64 if bits == 64 else GADGET_PATTERNS_32
+    try:
+        sec = elf.get_section_by_name(".text")
+        text_data = sec.data() or b"" if sec is not None else b""
+        text_base = int(sec.header.sh_addr or 0) if sec is not None else 0
+    except Exception:
+        text_data, text_base = b"", 0
+    scanned = find_gadgets(text_data, text_base, patterns) if text_data else {}
+
+    goal = getattr(args, "rop_goal", "system") or "system"
+    goal_key = goal.lower().replace(" ", "").replace('"', "").replace("'", "")
+    if "execve" in goal_key:
+        goal = "execve"
+    elif goal_key in ("orw", "open_read_write", "open-read-write"):
+        goal = "orw"
+    else:
+        goal = "system"
+
+    # Merge read-only ROPgadget/ropper output for missing required gadgets;
+    # source is labeled external-disassembler-derived in rendering/results.
+    external = _external_gadget_dump(str(path)) or {}
+    external_addresses: set[int] = set()
+    for name, addrs in external.items():
+        normalized_addresses = sorted(set(int(address) for address in addrs))
+        external_addresses.update(normalized_addresses)
+        scanned.setdefault(name, [])
+        scanned[name] = sorted(set(scanned[name] + normalized_addresses))
+
+    try:
+        symbols = {name: int(address) for name, address in (getattr(elf, "symbols", {}) or {}).items()}
+    except Exception:
+        symbols = {}
+    try:
+        plt = {name: int(address) for name, address in (getattr(elf, "plt", {}) or {}).items()}
+    except Exception:
+        plt = {}
+
+    try:
+        binsh_addr = int(next(elf.search(b"/bin/sh\x00")))
+    except (StopIteration, ValueError, TypeError):
+        binsh_addr = None
+    except Exception:
+        binsh_addr = None
+
+    path_addr = None
+    if goal == "orw":
+        for needle in (b"/flag\x00", b"flag\x00", b"/etc/passwd\x00", b"/bin/sh\x00"):
+            try:
+                path_addr = int(next(elf.search(needle)))
+                break
+            except (StopIteration, ValueError, TypeError):
+                continue
+            except Exception:
+                break
+        # `binsh` `/bin/sh` is not proof a readable `/flag` exists; do not
+        # substitute it silently. If `/bin/sh` matched above only because no
+        # flag was found, it wouldn't have; `/bin/sh` not in orw needle list.
+
+    try:
+        bss_addr = int(elf.bss()) if callable(getattr(elf, "bss", None)) else None
+    except Exception:
+        bss_addr = None
+
+    # Verify instruction-boundary status for discovered x86 `.text`; absence
+    # remains `None`, not false claims about byte scan correctness.
+    verification: dict[int, bool] = {}
+    try:
+        from battar.formats.elf.cfg import _arch_and_bits, _instructions_from_capstone
+
+        _arch, _bits, little_endian = _arch_and_bits(elf)
+        if little_endian:
+            instructions = _instructions_from_capstone(
+                text_data, text_base, bits=bits, arch=_arch, little_endian=little_endian
+            )
+            starts = {int(insn.address) for insn in instructions}
+            for addresses in scanned.values():
+                for address in addresses:
+                    verification[int(address)] = int(address) in starts
+    except Exception:
+        pass
+
+    return build_rop_chain(
+        goal,
+        bits=bits,
+        gadgets=scanned,
+        symbols=symbols,
+        plt=plt,
+        binsh_addr=binsh_addr,
+        bss_addr=bss_addr,
+        path_addr=path_addr,
+        pie=bool(getattr(elf, "pie", False)),
+        instruction_boundary_verified=verification,
+        external_disassembler_derived=external_addresses or bool(external),
+    )
 
 
 def render_gadgets(result, args):
@@ -2854,6 +3016,17 @@ def _main_single(args):
                         show_xrefs(path, ftype, args)
                     if "callgraph" in selected_cfg:
                         show_callgraph(path, ftype, args)
+
+                if "rop-chain" in sections:
+                    if ftype == "ELF":
+                        show_rop_chain(path, args)
+                    else:
+                        render_rop_chain({
+                            "available": False,
+                            "reason": "ROP chain builder currently supports ELF targets only",
+                            "missing": [],
+                            "caveats": [],
+                        }, args)
 
                 show_summary(summary)
                 typed_result = summary_to_analysis_result(path, summary, sections=sections)

@@ -96,6 +96,10 @@ def parse_args(
         help="Explicitly extract embedded data with `binwalk` into DIR when `binwalk` is installed"
     )
     parser.add_argument(
+        "--rop-goal", metavar="GOAL", default="system",
+        help="Goal for --section rop-chain: system | execve | orw | system(\"/bin/sh\") (no execution)"
+    )
+    parser.add_argument(
         "--batch", metavar="GLOB",
         help="Analyze every file matching a directory/glob; with --json emit one JSON document per file"
     )
