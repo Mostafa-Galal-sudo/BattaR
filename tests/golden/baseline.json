@@ -975,7 +975,7 @@
   },
   "note": "Characterization baseline for the unmodified battar.py at M0. Regenerate with: python scripts/capture_baseline.py",
   "provenance": {
-    "battar_sha256": "279821dd5ec5a5dcbff090fa35f5ff1bcc47740e873041ba7ac444c8464fc0bf",
+    "battar_sha256": "09974233931fe9e29e5dbc3b992cbc1f8db9ba2e8b3f1eb129b3bdfad273e2ab",
     "file": false,
     "fixture_manifest_sha256": "03fc6dce24b707d3c42b3a7fc5160a2c3d243bb39ba5ce7e16c2c2b2fa252517",
     "pefile": "2024.8.26",

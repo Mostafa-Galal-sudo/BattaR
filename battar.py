@@ -23,6 +23,7 @@ import platform
 import subprocess
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -2998,6 +2999,10 @@ def _expand_batch_inputs(pattern) -> list[str]:
 
 
 def main(argv=None):
+    supplied_args = list(sys.argv[1:] if argv is None else argv)
+    if supplied_args and supplied_args[0] == "diff":
+        return _main_diff(supplied_args[1:])
+
     args = parse_args(argv)
     _configure_debug_logging()
     if getattr(args, "batch", None):
@@ -3089,6 +3094,246 @@ def _main_batch(args):
 
     if any_failed:
         raise SystemExit(1)
+
+
+def _renderless_diff_args():
+    return SimpleNamespace(
+        all=True,
+        limit=1000,
+        min_len=4,
+        auto_offset=False,
+        auto_offset_timeout=5,
+        allow_target_execution=False,
+        json=False,
+        yara_rules=None,
+        extract_embedded=None,
+        rop_goal="system",
+        libc_db=None,
+        libc_leak=[],
+        report=None,
+    )
+
+
+def _diff_snapshot(path, format, *, min_len=4) -> dict:
+    """Collect one read-only snapshot; reuse existing per-format analysis."""
+    from battar.analysis.entropy import shannon_entropy
+
+    path_text = str(path)
+    abs_path = os.path.abspath(path_text)
+    summary = {}
+    args = _renderless_diff_args()
+    args.min_len = min_len
+
+    if format == "ELF":
+        from pwn import ELF, context
+        from battar.formats.elf.analyzer import analyze_elf
+
+        context.log_level = "error"
+        elf = ELF(abs_path, checksec=False)
+        # Re-use protections + overall entropy from the existing analyzer.
+        analyze_elf(abs_path, {"entropy"}, args, summary, render=False)
+        sections = []
+        try:
+            for sec in elf.iter_sections():
+                name = str(getattr(sec, "name", "") or "")
+                try:
+                    content = sec.data() or b""
+                except Exception:
+                    content = b""
+                header = getattr(sec, "header", None)
+                size = int(getattr(header, "sh_size", len(content)) or len(content)) if header is not None else len(content)
+                address = int(getattr(header, "sh_addr", 0) or 0) if header is not None else 0
+                raw_offset = int(getattr(header, "sh_offset", 0) or 0) if header is not None else 0
+                sections.append({
+                    "name": name,
+                    "size": size,
+                    "address": address,
+                    "raw_offset": raw_offset,
+                    "raw_size": size,
+                    "entropy": shannon_entropy(content) if content else 0.0,
+                    "content": bytes(content),
+                })
+        finally:
+            # Pwntools doesn't expose a close on all versions; nothing is opened
+            # by BattaR here that needs process cleanup; no target execution.
+            pass
+        imports = sorted(str(name) for name in (getattr(elf, "plt", {}) or {}).keys())
+        symbols = getattr(elf, "symbols", {}) or {}
+        imported_symbols = sorted(str(name) for name in symbols.keys() if str(name).endswith("@plt"))
+        imports = sorted(set(imports + imported_symbols))
+        protections = {key: summary.get(key) for key in ("nx", "pie", "canary", "relro", "stripped", "fortify")}
+    elif format == "PE":
+        import pefile
+        from battar.formats.pe.analyzer import analyze_pe
+
+        pe = pefile.PE(abs_path, fast_load=False)
+        try:
+            # `analyze_pe` prints; capture + discard inner rendering. No
+            # `render=false` kwarg exists on PE. `sections={'entropy'}` avoids
+            # optional tools/packer analysis; output isn't changed by `diff`.
+            with contextlib.redirect_stdout(io.StringIO()):
+                analyze_pe(abs_path, {"entropy"}, args, summary)
+            sections = []
+            for sec in pe.sections:
+                name = _sec_name(sec)
+                try:
+                    content = sec.get_data() or b""
+                except Exception:
+                    content = b""
+                sections.append({
+                    "name": name,
+                    "size": int(getattr(sec, "Misc_VirtualSize", 0) or len(content)),
+                    "address": int(getattr(sec, "VirtualAddress", 0) or 0),
+                    "raw_size": int(getattr(sec, "SizeOfRawData", 0) or 0),
+                    "raw_offset": int(getattr(sec, "PointerToRawData", 0) or 0),
+                    "virtual_size": int(getattr(sec, "Misc_VirtualSize", 0) or 0),
+                    "characteristics": int(getattr(sec, "Characteristics", 0) or 0),
+                    "entropy": shannon_entropy(content) if content else 0.0,
+                    "content": bytes(content),
+                })
+
+            imports = []
+            for dll in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) or []:
+                library = _name(getattr(dll, "dll", None))
+                for imp in getattr(dll, "imports", []) or []:
+                    symbol = _name(getattr(imp, "name", None))
+                    if not symbol:
+                        ordinal = getattr(imp, "ordinal", None)
+                        symbol = f"ordinal_{ordinal}" if ordinal is not None else ""
+                    if symbol:
+                        imports.append(f"{library}!{symbol}" if library else symbol)
+            imports.sort()
+
+            optional = pe.OPTIONAL_HEADER
+            dll_char = int(getattr(optional, "DllCharacteristics", 0) or 0)
+            is_64 = int(getattr(optional, "Magic", 0) or 0) == 0x20B
+            protections = {
+                "aslr": bool(dll_char & 0x0040),
+                "dep": bool(dll_char & 0x0100),
+                "cfg": bool(dll_char & 0x4000),
+                "high_entropy": bool(dll_char & 0x0020) if is_64 else None,
+                "no_seh": bool(dll_char & 0x0400),
+                "machine": "x64" if is_64 else "x86",
+                # Populated by existing analyzer summary as well.
+                **{key: summary.get(key) for key in ("aslr", "dep", "cfg") if key in summary},
+            }
+        finally:
+            pe.close()
+    else:
+        msg = "unsupported format — only ELF and PE (exe) are supported"
+        raise UnsupportedFormatError(msg)
+
+    return {
+        "path": abs_path,
+        "format": format,
+        "sections": sections,
+        "imports": imports,
+        "entropy": summary.get("entropy"),
+        "protections": {key: value for key, value in protections.items() if value is not None},
+        "summary": dict(summary),
+    }
+
+
+def _sec_name(sec) -> str:
+    raw = getattr(sec, "Name", b"")
+    if isinstance(raw, bytes):
+        return raw.rstrip(b"\x00").decode("utf-8", "replace").strip("\x00")
+    return str(raw or "").strip("\x00")
+
+
+def render_diff(result, args=None):
+    """Render `diff_snapshots`; complete lists, optional `--limit` display only if passed."""
+    banner("BATTAR DIFF")
+    fmt = result.get("format", {})
+    print(f"  {C.BOLD}A{C.RESET}  {result.get('binary', {}).get('old_path')}")
+    print(f"  {C.BOLD}B{C.RESET}  {result.get('binary', {}).get('new_path')}")
+    print(f"  Format  {fmt.get('old')} → {fmt.get('new')}" + ("  (changed)" if fmt.get("changed") else ""))
+    print()
+
+    sections = result.get("sections", {})
+    print(f"  {C.BOLD}Sections added{C.RESET}  {len(sections.get('added', []))}")
+    for name in sections.get("added", []):
+        print(f"    + {name}")
+    print(f"  {C.BOLD}Sections removed{C.RESET}  {len(sections.get('removed', []))}")
+    for name in sections.get("removed", []):
+        print(f"    - {name}")
+    print(f"  {C.BOLD}Sections changed{C.RESET}  {len(sections.get('changed', []))}")
+    for section in sections.get("changed", []):
+        print(f"    ~ {section['name']}  {section.get('metadata_changes', {})}")
+    print(f"  {C.BOLD}Sections matched{C.RESET}  {len(sections.get('matched', []))}")
+    print()
+
+    imports = result.get("imports", {})
+    print(f"  {C.BOLD}Imports added{C.RESET}  {len(imports.get('added', []))}")
+    for name in imports.get("added", []):
+        print(f"    + {name}")
+    print(f"  {C.BOLD}Imports removed{C.RESET}  {len(imports.get('removed', []))}")
+    for name in imports.get("removed", []):
+        print(f"    - {name}")
+    print()
+
+    entropy = result.get("entropy", {})
+    print(f"  {C.BOLD}Entropy{C.RESET}  old={entropy.get('old')}; new={entropy.get('new')}; delta={entropy.get('delta')}")
+    print(f"  {C.BOLD}Protections changed{C.RESET}  {len(result.get('protections', {}))}")
+    for key, change in result.get("protections", {}).items():
+        print(f"    {key}: {change.get('old')!r} → {change.get('new')!r}")
+    print()
+
+    byte_diffs = result.get("byte_diffs", result.get("byte_level_diffs", []))
+    print(f"  {C.BOLD}Byte-level diffs (name-matched sections only){C.RESET}  {len(byte_diffs)}")
+    for section in byte_diffs:
+        print(f"\n  Section {section['name']}; changed={section['changed_count']}; "
+              f"old={section['old_size']}; new={section['new_size']}; no rename/move inference")
+        for change in section.get("changes", []):
+            old = "∅" if change.get("old") is None else f"0x{change['old']:02x}"
+            new = "∅" if change.get("new") is None else f"0x{change['new']:02x}"
+            print(f"    0x{change['offset']:x}: {old} → {new}")
+    print()
+
+
+def _main_diff(argv=None):
+    parser = __import__("argparse").ArgumentParser(
+        prog="battar diff",
+        description="Structural + byte-level diff for two independently analyzed ELF/PE files",
+    )
+    parser.add_argument("file_a", help="Original read-only binary")
+    parser.add_argument("file_b", help="Changed read-only binary")
+    parser.add_argument("--json", action="store_true", help="Emit complete machine-readable diff")
+    args = parser.parse_args(argv)
+    _configure_debug_logging()
+
+    try:
+        if not os.path.isfile(args.file_a):
+            raise BattaRFileNotFound(f"file not found: {args.file_a}")
+        if not os.path.isfile(args.file_b):
+            raise BattaRFileNotFound(f"file not found: {args.file_b}")
+
+        format_a = detect_filetype(args.file_a)
+        format_b = detect_filetype(args.file_b)
+        snapshot_a = _diff_snapshot(args.file_a, format_a)
+        snapshot_b = _diff_snapshot(args.file_b, format_b)
+        from battar.analysis.binary_diff import diff_snapshots
+
+        result = diff_snapshots(snapshot_a, snapshot_b)
+    except (BattaRError, OSError, ValueError, TypeError) as e:
+        error_type = type(e).__name__
+        if isinstance(e, UnsupportedFormatError):
+            error_type = "unsupported_format"
+        elif isinstance(e, MalformedBinaryError):
+            error_type = "malformed_binary"
+        elif isinstance(e, (BattaRFileNotFound,)):
+            error_type = "missing_file"
+        payload = {"error": str(e), "error_type": error_type, "error_code": type(e).__name__.upper()}
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"{C.RED}[!] diff failed: {e}{C.RESET}")
+        raise SystemExit(1)
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        render_diff(result, args)
 
 
 def _main_single(args):

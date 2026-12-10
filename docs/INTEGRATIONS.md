@@ -63,6 +63,39 @@ Without `--libc-db`, output and rendering are unchanged. Optional local-DB
 absence/invalid data/no match logs + skips, doesn't fail unrelated analysis.
 `render=false` silent.
 
+## Diff mode between two binaries (feature item 7)
+
+```bash
+battar diff A B [--json]
+```
+
+Separate additive subcommand; single-file `battar <path>` unchanged. `A`/`B`
+read independently read-only; no target execution, no shell, no optional tool;
+no mutation. ELF + PE; unknown/malformed/truncated errors + `--json` error
+shape + exit 1; missing two args argparse exit2; `file not found`. Output:
+format old/new + changed; sections added/removed/matched; per-section metadata
+`size`, `address`, `raw_size`, `raw_offset`, `virtual_size`, `characteristics`,
+`entropy` when known + `content_changed`; imports added/removed/unchanged;
+whole-file entropy old/new/delta; protections changed. Current protections:
+ELF `nx`, `pie`, `canary`, `relro`, `stripped`, `fortify`; PE `aslr`, `dep`,
+`cfg`, `high_entropy`, `no_seh`, `machine`. Existing per-format
+`analyze_elf(render=false)` is reused; PE's `analyze_pe` rendering output is
+captured + discarded because PE has no `render=false` kwarg. Both reuse
+existing protections + overall entropy; no new detector.
+
+**Byte-level diff restricted to name-matched sections.** Complete ordered
+`changes` `{offset, old, new}` for every differing byte, plus insertion/removal
+as `null`, `old_size`, `new_size`, `changed_count`, `unchanged_prefix`, old/new
+section size; no output truncation; no claiming unchanged renamed section or
+renamed-section match; added/removed section contents aren't diffed against a
+guessed match; no section rename/move/content relocation inference; no diff
+outside named sections; shifts within matching content are reported at actual
+offsets. Both sides are independently collected; matching section name, not
+similarity, is key. No whole-file binary diff outside sections; no claim patch
+semantic equivalence, safety, vulnerability, signature trust, or exploitation.
+Rendering prints same fields; terminal output isn't truncated by renderer.
+`--json` prints complete result.
+
 ## Shareable HTML report (feature item 9)
 
 ```bash
