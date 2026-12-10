@@ -70,6 +70,16 @@ Sections: `build`, `packer`, `entropy`, `functions`, `symbols`, `plt`, `got`,
 `sections`, `imports`, `exports`, `strings`, `interesting`, `dangerous`,
 `exploit`, `gadgets`. With no `--section`, all sections run. `--all` disables
 truncation; `--limit` controls per-listing output. `--min-len` affects strings.
+Additive pure-static sections: `disasm`, `xrefs`, `callgraph`. `disasm` uses
+optional Capstone x86-32/x86-64 disassembly; `xrefs` reports observed call,
+jump, memory, string, and data references matched to scanned address-mapped
+strings; `callgraph` reports statically observed caller→callee edges plus known
+internal/external targets. `xrefs`/`callgraph` are incomplete (indirect calls,
+relocations, obfuscation, shared-library internals, malformed/truncated bytes,
+stripped symbol gaps); stripped/malformed binaries mark function boundaries as
+heuristic, not from symbols. No claim of full disassembly, runtime reachability,
+or exploitation. Selecting these sections doesn't affect existing output when
+not selected.
 
 No rendering flag is added to the CLI. Existing rendering remains the default.
 There is no silent flag rename or output reformat.

@@ -1,5 +1,18 @@
 # Optional read-only integrations
 
+## Optional read-only integrations
+
+## Disassembly + xrefs + call graph (feature item 1)
+
+New `--section disasm`, `--section xrefs`, `--section callgraph`. Optional
+`python -m pip install '.[capstone]'` provides Capstone; without it, existing
+analysis still works and these sections print `Unavailable`. x86-32/x86-64 only;
+malformed/truncated/stripped binaries degrade; nothing here runs target code.
+Evidence is observed Capstone instruction references, not proof of intent;
+function boundaries are symbol-backed where shown or marked heuristic; indirect
+calls, relocations, obfuscation, runtime targets, shared-library internals can
+be missed. Stack reservations are frame adjustments, not proof of buffer size.
+
 ## Built-in analysis first
 
 BattaR does not require external tools. Built-in parsers, entropy, strings,

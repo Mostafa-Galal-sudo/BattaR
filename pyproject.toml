@@ -21,6 +21,7 @@ dependencies = []
 [project.optional-dependencies]
 elf = ["pwntools>=4.11"]
 pe = ["pefile>=2023.2.7"]
+capstone = ["capstone>=4.0"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",

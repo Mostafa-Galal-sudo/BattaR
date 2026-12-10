@@ -40,7 +40,7 @@ jobs:
       - name: Install (editable, with test + parser extras)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,elf,pe]"
+          python -m pip install -e ".[dev,elf,pe,capstone]"
 
       - name: Compile gate
         run: python -m compileall -q battar.py src

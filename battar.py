@@ -291,6 +291,12 @@ ALL_SECTIONS = [
     "exploit", "gadgets",
 ]
 
+# Feature expansion item 1: pure disassembly + xrefs + call graph. These are
+# opt-in `--section` choices only; they are NOT added to ALL_SECTIONS, so a
+# plain `battar <path>` run keeps its original work + output.
+CFG_SECTIONS = ["disasm", "xrefs", "callgraph"]
+CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS]
+
 # ROP gadgets as raw byte sequences. Any address where these exact bytes occur
 # is a usable gadget when jumped to directly — the byte stream doesn't need to
 # be "aligned" with how the original compiler disassembled it, since the CPU
@@ -900,6 +906,140 @@ EXTERNAL_GADGET_CAVEAT = (
     "the tool found an instruction pattern, BattaR did not validate runtime use; "
     "verify instruction boundaries and context before use."
 )
+
+
+def render_cfg(result, args, section):
+    """Rendering only for item-1 disasm/xrefs/callgraph; no analysis mutation."""
+    title = {
+        "disasm": "DISASSEMBLY",
+        "xrefs": "CROSS REFERENCES",
+        "callgraph": "CALL GRAPH",
+    }[section]
+    banner(title)
+    if not result.get("available"):
+        print(f"  {C.YELLOW}Unavailable: {result.get('reason', 'no analysis produced')}{C.RESET}")
+        for caveat in result.get("caveats", []):
+            note(caveat)
+        print()
+        return
+
+    limit = 1000 if getattr(args, "all", False) else getattr(args, "limit", 40)
+    if section == "disasm":
+        rows = result.get("instructions", [])
+        total = len(rows)
+        shown = rows if getattr(args, "all", False) else rows[:limit]
+        if not shown:
+            print(f"  {C.YELLOW}No instructions produced{C.RESET}")
+        print(f"  {C.BOLD}{'Address + instruction'}{C.RESET}")
+        print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+        for insn in shown:
+            print(f"  {insn.get('rendered') or insn.get('instruction') or ''}")
+        if len(shown) < total:
+            remaining_note(total - len(shown), len(shown))
+        reservations = result.get("stack_reservations", [])
+        if reservations:
+            print(f"\n  {C.BOLD}Observed stack reservations{C.RESET}  (frame space, not proof of buffer size)")
+            shown_reservations = reservations if getattr(args, "all", False) else reservations[:limit]
+            for reservation in shown_reservations:
+                print(f"  0x{int(reservation.get('source', 0)):x}  {reservation.get('stack_register', 'sp')} "
+                      f"adjusted by {int(reservation.get('size', 0))} bytes")
+    elif section == "xrefs":
+        rows = result.get("xrefs", [])
+        total = len(rows)
+        shown = rows if getattr(args, "all", False) else rows[:limit]
+        if not shown:
+            print(f"  {C.YELLOW}No observed references found in scanned instructions{C.RESET}")
+        print(f"  {C.BOLD}{'Source':<20}{'Target':<20}{'Kind':<12}Instruction{C.RESET}")
+        print(f"  {C.GRAY}{'-' * 70}{C.RESET}")
+        for xref in shown:
+            source = int(xref.get("source", 0))
+            target = int(xref.get("target", 0))
+            kind = str(xref.get("kind", "?"))
+            instruction = str(xref.get("instruction", ""))
+            print(f"  0x{source:016x}  0x{target:016x}  {kind:<12}{instruction}")
+            if xref.get("target_name"):
+                print(f"      {C.GRAY}target name: {xref['target_name']}{C.RESET}")
+            if kind == "string" and xref.get("string"):
+                print(f"      {C.GRAY}string: {xref['string'][:100]}{C.RESET}")
+        if len(shown) < total:
+            remaining_note(total - len(shown), len(shown))
+    else:
+        graph = result.get("callgraph", {}) or {}
+        rows = graph.get("edges", [])
+        total = len(rows)
+        shown = rows if getattr(args, "all", False) else rows[:limit]
+        if not shown:
+            print(f"  {C.YELLOW}No observed direct call edges found in scanned instructions{C.RESET}")
+        print(f"  {C.BOLD}Caller → Callee{C.RESET}")
+        print(f"  {C.GRAY}{'-' * 60}{C.RESET}")
+        for edge in shown:
+            print(f"  {edge.get('caller', '?')} → {edge.get('callee', '?')}")
+            print(f"      {C.GRAY}from 0x{int(edge.get('caller_address', edge.get('source', 0))):x}; "
+                  f"to 0x{int(edge.get('callee_address', edge.get('target', 0)) or 0):x}; "
+                  f"kind={edge.get('kind', 'unknown')}; confidence={edge.get('confidence', 'unknown')}{C.RESET}")
+        if len(shown) < total:
+            remaining_note(total - len(shown), len(shown))
+        print(f"  {C.BOLD}Nodes{C.RESET}  {len(graph.get('nodes', []))}; {C.BOLD}Edges{C.RESET}  {total}")
+
+    boundary = (
+        "Function boundaries are heuristic, not from symbols."
+        if result.get("function_boundaries_heuristic")
+        else "Function boundaries are symbol-backed where shown."
+    )
+    note(boundary)
+    if result.get("stripped"):
+        note("Binary is stripped or has no symbol-backed functions; output is incomplete, not inferred safety.")
+    for caveat in result.get("caveats", []):
+        note(caveat)
+    print()
+
+
+def _cfg_result(format, path, args):
+    min_len = getattr(args, "min_len", 4)
+    if format == "ELF":
+        try:
+            from pwn import ELF
+            from battar.formats.elf.cfg import build_elf_cfg
+        except ImportError as e:
+            return {"available": False, "reason": f"pwntools required: {e}", "caveats": []}
+        elf = ELF(str(path), checksec=False)
+        return build_elf_cfg(elf, str(path), min_len=min_len, format="ELF")
+    if format == "PE":
+        try:
+            import pefile
+            from battar.formats.pe.cfg import build_pe_cfg
+        except ImportError as e:
+            return {"available": False, "reason": f"pefile required: {e}", "caveats": []}
+        pe = pefile.PE(str(path), fast_load=False)
+        try:
+            return build_pe_cfg(pe, str(path), min_len=min_len, format="PE")
+        finally:
+            pe.close()
+    return {"available": False, "reason": "unsupported format", "caveats": []}
+
+
+def show_disasm(path, format, args, *, render=True):
+    """Pure disassembly listing for ELF/PE; optional Capstone degrades gracefully."""
+    result = _cfg_result(format, path, args)
+    if render:
+        render_cfg(result, args, "disasm")
+    return result
+
+
+def show_xrefs(path, format, args, *, render=True):
+    """Static direct/memory/string/data cross references; observed, incomplete."""
+    result = _cfg_result(format, path, args)
+    if render:
+        render_cfg(result, args, "xrefs")
+    return result
+
+
+def show_callgraph(path, format, args, *, render=True):
+    """Static caller→callee graph from observed direct + known-IAT calls."""
+    result = _cfg_result(format, path, args)
+    if render:
+        render_cfg(result, args, "callgraph")
+    return result
 
 
 def render_gadgets(result, args):
@@ -2488,7 +2628,7 @@ def parse_args(argv=None):
     """Root compatibility wrapper around :mod:`battar.cli_parsing`."""
     return _parse_args(
         argv,
-        all_sections=ALL_SECTIONS,
+        all_sections=CLI_SECTIONS,
         default_limit=DEFAULT_LIMIT,
         version=__version__,
         dynamic_execution_flag=DYNAMIC_EXECUTION_FLAG,
@@ -2703,6 +2843,17 @@ def _main_single(args):
                     show_yara(path, args.yara_rules, args)
                 if getattr(args, "extract_embedded", None):
                     show_binwalk(path, args.extract_embedded, args)
+
+                cfg_sections = {"disasm", "xrefs", "callgraph"}
+                selected_cfg = sections & cfg_sections
+                if selected_cfg:
+                    # Stable output order: disasm -> xrefs -> callgraph.
+                    if "disasm" in selected_cfg:
+                        show_disasm(path, ftype, args)
+                    if "xrefs" in selected_cfg:
+                        show_xrefs(path, ftype, args)
+                    if "callgraph" in selected_cfg:
+                        show_callgraph(path, ftype, args)
 
                 show_summary(summary)
                 typed_result = summary_to_analysis_result(path, summary, sections=sections)
