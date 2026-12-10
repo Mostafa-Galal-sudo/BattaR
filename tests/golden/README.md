@@ -7,11 +7,18 @@ python scripts/capture_baseline.py
 ```
 
 and verified reproducible with `python scripts/capture_baseline.py --check`
-(the suite re-checks it in `tests/integration/test_golden.py`).
+(the suite re-checks it in `tests/integration/test_golden.py`). `--check`
+compares **content** (JSON reports, risk, errors, CLI anchors) on any machine,
+and byte-compares the full `cli/*.txt` snapshots only on the capture
+environment; a different Python/toolchain or a `file` utility appearing on
+`PATH` is reported as environment drift, not as a failure. Real content drift
+still exits 1.
 
 - `baseline.json`
   - `provenance`: SHA-256 of `battar.py` and of the fixture manifest, plus
-    Python/pwntools/pefile versions at capture time.
+    Python/pwntools/pefile versions and whether `file` was on `PATH` at capture
+    time. Those four are environment facts: `--check` compares them separately
+    and does not treat a difference as baseline drift.
   - `cli`: curated terminal runs. `anchors` are exact lines (matched by a
     `marker`); `stdout_file` points at the full committed output.
   - `json`: the exact `--json` report for each parseable fixture, all sections

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sys
-import tomllib
+try:  # Python 3.11+
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 from pathlib import Path
 from types import SimpleNamespace
 

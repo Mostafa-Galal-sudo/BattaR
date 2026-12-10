@@ -276,6 +276,14 @@ Recapture must not be used to silence regressions. `capture_baseline`
 regenerated baseline output must match on the verified platform; platform-only
 drift is reported, not hidden. Fixtures are hash-protected.
 
+`--check` is environment-aware: the JSON reports, risk scores, error paths and
+CLI anchors are compared on every platform, while the byte-exact `cli/*.txt`
+snapshots are compared only when the capture environment is identical
+(Python/pwntools/pefile versions and `file` availability). A different
+interpreter therefore prints `baseline matches (content); CLI snapshots not
+compared, environment differs: ...` instead of failing; content drift still
+exits 1.
+
 Packaging check:
 
 ```bash
