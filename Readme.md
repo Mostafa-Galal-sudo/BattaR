@@ -286,6 +286,16 @@ Clean-wheel checks should install into a fresh virtual environment with
 `pip install --no-deps`, run `battar --help`, and import `battar.integrations`
 and `battar.risk_v2`. Build artifacts must be removed before committing.
 
+Continuous integration: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+runs the same gates (compile, full suite, baseline `--check`) on Linux and
+Windows plus a wheel build with a clean-venv smoke test. No CI run is claimed as
+passing until it has actually been observed in the Actions tab.
+
+Diagnostics: fail-soft optional integrations log at `DEBUG` on the `battar`
+logger and are silent by default. Set `BATTAR_DEBUG=1` to write those messages
+to stderr (stdout stays clean for `--json`); see
+[`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md#diagnostics).
+
 ## Original readme
 
 No original content was removed. The complete previous 672-line readme is

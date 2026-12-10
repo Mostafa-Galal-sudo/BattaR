@@ -89,6 +89,27 @@ Rendering is skipped when `render=false`.
 - `pe_is_dotnet` has CLR-directory + `file` fallback + malformed
   tolerance. It is not full CLR validation.
 
+## Diagnostics
+
+Every fail-soft branch above degrades instead of failing the run, and each one
+now logs at `DEBUG` on the `battar` logger with the original traceback
+(`exc_info`). Logging is never configured by the toolkit itself, so a normal run
+is completely silent. To see why an optional integration degraded:
+
+```bash
+BATTAR_DEBUG=1 python battar.py sample.elf
+```
+
+On PowerShell:
+
+```powershell
+$env:BATTAR_DEBUG = "1"; python battar.py sample.elf; Remove-Item Env:BATTAR_DEBUG
+```
+
+`BATTAR_DEBUG` configures `DEBUG` logging on **stderr** only, so `--json` on
+stdout stays a pure document. A tool being absent (`shutil.which` returns
+nothing) is a normal fallback, not an error, and is not logged.
+
 ## Execution + output boundaries
 
 All external analyzer calls use argument vectors, not shell strings; target

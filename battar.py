@@ -13,6 +13,7 @@ import re
 import json
 import math
 import time
+import logging
 import threading
 import io
 import tempfile
@@ -45,6 +46,32 @@ from battar.analysis.packers import (  # noqa: E402,F401
 )
 from battar.analysis.gadgets import find_gadgets, first_gadget  # noqa: E402,F401
 from battar.analysis.entropy import shannon_entropy, sliding_window_entropy, chi_square_stat, randomness_class  # noqa: E402,F401
+
+
+# ───────────────────────── diagnostics (fail-soft paths) ─────────────────────
+#
+# Many optional steps (diec, capa, ROPgadget/ropper, PE overlay/Symbol tables,
+# flag-filename resolution) are best-effort: they degrade to a fallback instead
+# of failing the run. Swallowing the exception silently hides real bugs, so each
+# such branch logs at DEBUG. Nothing is configured here, so the default run is
+# completely silent; `BATTAR_DEBUG=1` turns the log on (stderr only, so `--json`
+# on stdout stays a pure document).
+logger = logging.getLogger("battar")
+
+DEBUG_ENV_VAR = "BATTAR_DEBUG"
+
+
+def _configure_debug_logging(env=None):
+    """Enable DEBUG logging on stderr when ``BATTAR_DEBUG`` is set. Opt-in only."""
+    env = os.environ if env is None else env
+    if not env.get(DEBUG_ENV_VAR):
+        return False
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format="[debug] %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+    return True
 
 
 # ───────────────────────── M2: dynamic-execution policy ─────────────────────
@@ -450,6 +477,7 @@ def run_diec(path, timeout=20):
             errors="replace",
         )
     except Exception:
+        logger.debug("diec invocation failed for %s", path, exc_info=True)
         return None
     out = (proc.stdout or "").strip()
     if not out:
@@ -562,6 +590,7 @@ def run_capa(path, timeout=_CAPA_TIMEOUT):
             errors="replace",
         )
     except Exception:
+        logger.debug("capa invocation failed for %s", path, exc_info=True)
         return None
     out = (proc.stdout or "").strip()
     if not out:
@@ -569,6 +598,7 @@ def run_capa(path, timeout=_CAPA_TIMEOUT):
     try:
         data = json.loads(out)
     except Exception:
+        logger.debug("capa produced non-JSON output for %s", path, exc_info=True)
         return None
 
     # Schema has drifted across capa major versions — be defensive rather
@@ -808,7 +838,7 @@ def _external_gadget_dump(binary_path, timeout=25):
                 norm = "; ".join(p.strip() for p in insn.strip().rstrip(";").split(";") if p.strip())
                 result.setdefault(norm, []).append(addr)
     except Exception:
-        pass
+        logger.debug("external gadget dump failed for %s", binary_path, exc_info=True)
 
     for name in result:
         result[name] = sorted(set(result[name]))
@@ -2096,12 +2126,14 @@ def pe_overlay_info(path, pe):
             try:
                 str_table_len = int.from_bytes(open(path, "rb").read()[sym_table_end:sym_table_end + 4] or b"\x00\x00\x00\x00", "little")
             except Exception:
+                logger.debug("COFF symbol-table length unreadable in %s", path, exc_info=True)
                 str_table_len = 0
             end_of_known = max(end_of_known, sym_table_end + max(str_table_len, 4))
 
         overlay = max(0, file_size - end_of_known)
         return overlay, cert_present
     except Exception:
+        logger.debug("overlay computation failed for %s", path, exc_info=True)
         return 0, False
 
 
@@ -2248,6 +2280,7 @@ def find_flag_filename(path, elf, min_len=3):
     try:
         rows = extract_strings(path, min_len=min_len)
     except Exception:
+        logger.debug("flag-filename string extraction failed for %s", path, exc_info=True)
         return None, None
     candidates = sorted(
         (text for _, text in rows if len(text) <= 40 and FLAG_FILENAME_PATTERN.search(text)),
@@ -2473,6 +2506,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    _configure_debug_logging()
 
     if not args.json:
         intro_banner()
