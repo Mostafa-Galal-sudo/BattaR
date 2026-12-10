@@ -63,6 +63,7 @@ battar binary --json --section entropy packer
 battar binary --yara-rules rules/                  # optional YARA matching
 battar firmware.bin --extract-embedded out/        # optional binwalk extraction
 battar binary --report html report.html            # self-contained HTML from same summary + findings
+battar sample.elf --section exploit --libc-db libc.json --libc-leak puts=0x7f...  # offline local libc match
 battar --batch "samples/*.bin" --json              # one JSON object per file
 battar --batch samples/ --json                     # recursive directory scan
 ```

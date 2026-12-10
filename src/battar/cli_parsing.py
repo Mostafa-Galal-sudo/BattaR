@@ -100,6 +100,14 @@ def parse_args(
         help="Goal for --section rop-chain: system | execve | orw | system(\"/bin/sh\") (no execution)"
     )
     parser.add_argument(
+        "--libc-db", metavar="PATH",
+        help="Opt-in local libc database (JSON/JSONL/dir); match leaked addresses; no network; no execution"
+    )
+    parser.add_argument(
+        "--libc-leak", action="append", default=[], metavar="symbol=address",
+        help="Repeatable leaked symbol address (e.g. --libc-leak puts=0x7f...); symbol + address pairs only"
+    )
+    parser.add_argument(
         "--report", nargs=2, metavar=("html", "OUT.html"),
         help="Write a self-contained HTML report rendering the same findings + summary; no external assets"
     )

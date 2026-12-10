@@ -1,5 +1,68 @@
 # Optional read-only integrations
 
+## Offline local libc identification + offset lookup (feature item 3)
+
+Opt-in for `battar sample --section exploit`. No network, no target execution,
+no bundled ruleset/version dataset, no probing of a live process. Supply a local
+user dataset + at least one actual leaked runtime symbol address:
+
+```bash
+battar sample.elf --section exploit \
+  --libc-db ./libc-db.json \
+  --libc-leak puts=0x7f... \
+  --libc-leak printf=0x7f...       # repeat; optional extra leaks improve match
+```
+
+`symbol=address` / `symbol:address`; addresses `int(..., 0)` incl hex; symbol
+names case-insensitive; `__isoc99_`/`_IO_` prefixes normalized. Local JSON,
+JSONL, or directory of `.json`/`.jsonl`. Schema per build: `name`, `version`,
+`arch`, `bits`, `sha256`, `symbols` `{name: file_offset}`, optional `path`
+(local read-only libc; relative paths resolve beside DB file), `extra` or
+top-level `binsh_offset`, `pop_rdi_offset`, `pop_rsi_offset`, `pop_rdx_offset`,
+`pop_rax_offset`, `syscall_offset`. `pop_rdi_libc_offset` alias accepted;
+`binsh`, `bin_sh`, `binsh_address_offset`, `system`-style shorthand only read
+when present, never invented. Directory JSON `builds`/`libraries` lists accepted.
+
+Matching `match_libc`: `candidate_base = leaked_runtime_address -
+symbol_file_offset`. Candidates require `candidate_base >= 0`. Multiple leaked
+symbols vote; builds ranked by `score`, matching symbols listed; `unmatched`,
+`total_leaks`, `ambiguous`, `ambiguous_top`, `candidate_count`, `match_type`,
+`confidence`. One leak creates candidates but usually doesn't distinguish
+versions; even shared relative symbol layout can remain `ambiguous`; no match
+returns nothing; no offsets invented; missing optional fields render `not in
+matching local dataset`. Single symbol matching doesn't confirm version.
+Matching runtime base `libc_base` inferred from leaked addresses; all leaks must
+come from the same libc instance/version; actual runtime version + exploit
+reliability still need independent verification. A matching local build doesn't
+prove target libc version; `sha256`/`arch`/`bits` are metadata unless separately
+checked.
+
+`resolve_libc_offsets`. **Strategy B** actual requirements + outputs:
+`pop_rdi_libc_offset`, `system` offset, `leak_func` (`puts` if PLT `puts`, else
+`printf`) offset, `binsh` inside matching libc (`binsh_offset`; fallback
+`libc.search('/bin/sh')` remains when absent; `binsh_offset` can provide
+runtime `/bin/sh` address when `libc_base` known); `libc_base`. Outputs
+`system_offset`, `leak_symbol_offset`, `pop_rdi_libc_offset`, `binsh_offset`,
+`POP_RDI_LIBC_OFFSET`, `SYSTEM_OFFSET`, `LEAK_SYMBOL_OFFSET`,
+`BINSH_LIBC_OFFSET`. Built-in `_first_gadget_with_fallback` scan of target is
+tried first; local match only fills `pop_rdi_libc_offset` when not found;
+no claim external `ROPgadget`/ropper output verified. If match has
+`pop_rdi_offset`, it's used. PIE/ASLR runtime base + measured `OFFSET` still
+required; separate leak required if no `/bin/sh` in target. Strategy B generated
+conditional rendering uses local matching offsets `SYSTEM_OFFSET`,
+`LEAK_SYMBOL_OFFSET`, `BINSH_LIBC_OFFSET` when present; otherwise existing
+`libc.symbols[...]`, `libc.search('/bin/sh')`, `libc.symbols['system']`.
+**Strategy C** currently requires only `/bin/sh`, `pop_rax`, `pop_rdi`, `pop_rsi`,
+`pop_rdx`, `syscall`, not libc `system`. Existing Strategy C uses `/bin/sh`
+inside target; local match can supply `/bin/sh` in matching libc +
+`binsh_offset`, `binsh_addr`, with runtime libc base inferred; `pop_rdi_offset`
+aliases resolved; `pop_rax_offset`, `pop_rsi_offset`, `pop_rdx_offset`,
+`syscall_offset`, `binsh_offset` reported when dataset supplies them. No extra
+C-only generated chain is invented; match doesn't satisfy safety checks.
+Without `--libc-db`, output and rendering are unchanged. Optional local-DB
+absence/invalid data/no match logs + skips, doesn't fail unrelated analysis.
+`render=false` silent.
+
 ## Shareable HTML report (feature item 9)
 
 ```bash
