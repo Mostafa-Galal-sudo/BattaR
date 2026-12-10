@@ -1,0 +1,16 @@
+# Generated demo/media assets. `binary` expands to -diff -merge -text: no
+# textual diffs, no text merge, no EOL transformation. This does not shrink
+# existing Git history; see docs/ASSETS.md. Git LFS is intentionally NOT used.
+
+# Current demo: assets/demo.gif (~21 MiB), plus future generated media.
+assets/*.gif    binary
+assets/*.png    binary
+assets/*.jpg    binary
+assets/*.jpeg   binary
+assets/*.webp   binary
+assets/*.mp4    binary
+assets/*.mov    binary
+assets/*.webm   binary
+
+# SVG is text; keep it diffable but don't let a text merge rewrite generated art.
+assets/*.svg    -merge

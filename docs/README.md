@@ -30,6 +30,7 @@ and exact CLI sections are documented in the primary readme.
 | [Integrations](INTEGRATIONS.md) | `diec`/`die`, `capa`, `ROPgadget`, `ropper`, `file`; discovery; `run_diec`; `run_capa`; gadgets; output boundaries; `probe_optional_tools`. |
 | [Risk v2](RISK_V2.md) | Additive `compute_risk_v2`; transparent contributions; severity/confidence; evidence; caps; limitations; risk v1 unchanged. |
 | [Packaging](PACKAGING.md) | `src` layout; `setup.py`; `battar.cli`; `battar_root`; wheel building; optional extras; clean-wheel verification. |
+| [Repository assets](ASSETS.md) | Binary/media `.gitattributes`; measured `assets/demo.gif`; no automatic history rewriting; explicit no-LFS migration decision. |
 | [Execution-path inventory](execution-path-inventory.md) | Historical/updated inventory of ordinary static paths, read-only external tools, separately gated dynamic execution. |
 | [Security](security.md) | Security policy + additional security notes. |
 | [Legacy README](LEGACY_README.md) | Original pre-M10 `Readme.md`, preserved verbatim; historical claims are not current verification. |
