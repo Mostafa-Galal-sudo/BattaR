@@ -295,7 +295,7 @@ ALL_SECTIONS = [
 # opt-in `--section` choices only; they are NOT added to ALL_SECTIONS, so a
 # plain `battar <path>` run keeps its original work + output.
 CFG_SECTIONS = ["disasm", "xrefs", "callgraph"]
-CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS, "rop-chain"]
+CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS, "format-string", "rop-chain"]
 
 # ROP gadgets as raw byte sequences. Any address where these exact bytes occur
 # is a usable gadget when jumped to directly — the byte stream doesn't need to
@@ -1039,6 +1039,77 @@ def show_callgraph(path, format, args, *, render=True):
     result = _cfg_result(format, path, args)
     if render:
         render_cfg(result, args, "callgraph")
+    return result
+
+
+def render_format_string(result, args=None):
+    """Render item-4 printf-family call-site + varargs analysis; no probing."""
+    banner("FORMAT-STRING OFFSET ANALYSIS")
+    if not result.get("available"):
+        print(f"  {C.YELLOW}Unavailable: {result.get('reason', 'no output')}{C.RESET}")
+    hits = result.get("format_calls", [])
+    limit = 1000 if args is not None and getattr(args, "all", False) else (getattr(args, "limit", 40) if args is not None else 40)
+    shown = hits if args is not None and getattr(args, "all", False) else hits[:limit]
+    if result.get("available") and not shown:
+        print(f"  {C.YELLOW}No observed printf-family calls in scanned instructions{C.RESET}")
+    for hit in shown:
+        print(f"\n  {C.BOLD}Call{C.RESET} 0x{int(hit['call_address']):x} → {hit['call_name']}"
+              f" (0x{int(hit['call_target']):x})")
+        print(f"      format argument: #{hit['format_argument_index']}; "
+              f"register={hit['format_register']}; source={hit['format_source_kind']}")
+        source = hit.get("format_source", {})
+        if source.get("stack_address_expression"):
+            print(f"      format source expression: [{source['stack_address_expression'].strip('[]')}]"
+                  if source["stack_address_expression"].startswith("[") else f"      source: {source['stack_address_expression']}")
+        if source.get("stack_disp") is not None:
+            print(f"      observed stack disp: {source['stack_disp']} (address offset, NOT printf `%N$p` N)")
+        if source.get("address") is not None:
+            print(f"      observed target address: 0x{int(source['address']):x}")
+        if source.get("setup_instruction"):
+            print(f"      setup: {source['setup_instruction']}")
+        print(f"      varargs: format isn't counted; `%1$p`, `%2$p`, ... read vararg 1,2,...; "
+              f"`%N$p` chooses N; start={hit['varargs_start_position']}")
+        print(f"      template={hit['percent_n_p']}; numeric_offset_inferred={hit['numeric_offset_inferred']}")
+        print(f"      evidence={hit['evidence']['kind']}; confidence={hit['confidence']}")
+    if len(shown) < len(hits):
+        remaining_note(len(hits) - len(shown), len(shown))
+    for caveat in result.get("caveats", []):
+        note(caveat)
+    print()
+
+
+def show_format_string(format, path, args, *, render=True):
+    """Additive `format-string`; printf-family calls + `%N$p` + varargs positions."""
+    if format == "ELF":
+        try:
+            from pwn import ELF
+            from battar.formats.elf.format_string import build_elf_format_string
+        except ImportError as e:
+            result = {"available": False, "reason": f"pwntools/capstone required: {e}", "format_calls": [], "caveats": []}
+        else:
+            try:
+                elf = ELF(str(path), checksec=False)
+                result = build_elf_format_string(elf, format="ELF")
+            except Exception as e:
+                result = {"available": False, "reason": f"failed to analyze ELF: {e}", "format_calls": [], "caveats": []}
+    elif format == "PE":
+        try:
+            import pefile
+            from battar.formats.pe.format_string import build_pe_format_string
+        except ImportError as e:
+            result = {"available": False, "reason": f"pefile/capstone required: {e}", "format_calls": [], "caveats": []}
+        else:
+            pe = pefile.PE(str(path), fast_load=False)
+            try:
+                result = build_pe_format_string(pe, format="PE")
+            except Exception as e:
+                result = {"available": False, "reason": f"failed to analyze PE: {e}", "format_calls": [], "caveats": []}
+            finally:
+                pe.close()
+    else:
+        result = {"available": False, "reason": "unsupported format", "format_calls": [], "caveats": []}
+    if render:
+        render_format_string(result, args)
     return result
 
 
@@ -3016,6 +3087,9 @@ def _main_single(args):
                         show_xrefs(path, ftype, args)
                     if "callgraph" in selected_cfg:
                         show_callgraph(path, ftype, args)
+
+                if "format-string" in sections:
+                    show_format_string(ftype, path, args)
 
                 if "rop-chain" in sections:
                     if ftype == "ELF":

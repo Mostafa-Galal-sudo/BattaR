@@ -2,6 +2,21 @@
 
 ## Optional read-only integrations
 
+## Format-string offset auto-detection (feature item 4)
+
+`battar sample --section format-string`. Finds observed `printf`, `fprintf`,
+`sprintf`, `snprintf`, `vprintf`, `vfprintf`, `vsnprintf`, `printf_chk`,
+`fprintf_chk`, `sprintf_chk`, `snprintf_chk`, `__*_chk` calls in scanned
+instructions; reports call address + symbol + which argument supplies `format`
+(`printf`:1/`rdi`, `fprintf`:2/`rsi`, `snprintf`:3/`rdx`, ...); `%N$p` vs
+`%1$p`,`%2$p`,...; `format` isn't counted toward N; `%N$p` reads vararg N;
+format argument precedes varargs. It checks preceding simple `lea` source in
+the current block, including `[rbp-N]`, `[rsp±N]`, `[rip±N]`, absolute; output
+marks stack disp NOT `%N$p` N. No numeric N claim without runtime marker
+evidence. No attacker-control proof, no payload injection, no `%n`, no runtime
+leak verification; indirect/wrapped/aliased calls can be missed. PE + ELF where
+Capstone + format analyzer are available.
+
 ## Disassembly + xrefs + call graph (feature item 1)
 
 New `--section disasm`, `--section xrefs`, `--section callgraph`. Optional

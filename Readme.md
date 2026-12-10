@@ -70,7 +70,11 @@ Sections: `build`, `packer`, `entropy`, `functions`, `symbols`, `plt`, `got`,
 `sections`, `imports`, `exports`, `strings`, `interesting`, `dangerous`,
 `exploit`, `gadgets`. With no `--section`, all sections run. `--all` disables
 truncation; `--limit` controls per-listing output. `--min-len` affects strings.
-Additive pure-static sections: `disasm`, `xrefs`, `callgraph`. `disasm` uses
+Additive pure-static sections: `disasm`, `xrefs`, `callgraph`. `format-string`
+additive printf-family call-site analysis + varargs-position output (`%N$p`,
+`%1$p`, `%2$p`, ...; which argument supplies `format`; observed `lea` source
+incl. `[rbp-N]`, RIP-relative, absolute, unknown); numeric `N` isn't invented
+without runtime marker evidence. `rop-chain`. `disasm` uses
 optional Capstone x86-32/x86-64 disassembly; `xrefs` reports observed call,
 jump, memory, string, and data references matched to scanned address-mapped
 strings; `callgraph` reports statically observed caller→callee edges plus known
