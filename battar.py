@@ -76,6 +76,9 @@ class AnalysisError(BattaRError):
 from battar.formats.elf.analyzer import (  # noqa: E402,F401
     analyze_elf, _render_print, _render_kv, _render_note, _render_banner,
 )
+from battar.formats.elf import analyzer as _elf_analyzer  # noqa: E402
+
+_elf_analyzer.set_rendering_module(sys.modules[__name__])
 from battar.formats.pe.analyzer import analyze_pe  # noqa: E402,F401  (M6)
 
 

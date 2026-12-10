@@ -9,6 +9,7 @@ accessed (M2); `show_exploit_helper` dynamic paths still require
 
 from __future__ import annotations
 
+import contextvars
 import re  # noqa: F401
 import sys
 
@@ -21,14 +22,40 @@ from battar.analysis.packers import (  # noqa: F401
     KNOWN_PACKER_SECTIONS, detect_packer, nonstandard_section_ratio, build_verdict,
 )
 
-# --- rendering + shared helpers not extracted in M5; resolve at call time ---
+# --- explicit rendering wiring (no sys.modules name scanning) --------------
+#
+# The compatibility entry point registers the module that owns the rendering
+# helpers, once, at import time. Tests can additionally pass ``renderer=`` to
+# ``analyze_elf`` to inject a different object without monkeypatching globals.
+# Lookup is still performed with ``getattr`` at call time so existing tests
+# that monkeypatch ``battar.show_*`` keep working.
 
-def _render():
-    for n in ("battar_under_test", "battar", "__main__"):
-        m = sys.modules.get(n)
-        if m is not None and hasattr(m, "show_entropy"):
-            return m
-    return sys.modules.get("__main__")
+_RENDERING_MODULE = None
+_ACTIVE_RENDERER: contextvars.ContextVar[object | None] = contextvars.ContextVar(
+    "battar_elf_renderer", default=None
+)
+
+
+def set_rendering_module(module) -> None:
+    """Register the object that exposes rendering helpers such as ``show_entropy``."""
+    global _RENDERING_MODULE
+    _RENDERING_MODULE = module
+
+
+def get_rendering_module():
+    """Return the explicit per-call renderer, else the registered module."""
+    explicit = _ACTIVE_RENDERER.get()
+    return explicit if explicit is not None else _RENDERING_MODULE
+
+
+def _render(renderer=None):
+    module = get_rendering_module() if renderer is None else renderer
+    if module is None:
+        raise RuntimeError(
+            "no rendering module registered; call set_rendering_module(module) "
+            "or pass renderer= to analyze_elf()"
+        )
+    return module
 
 
 def _forward(attr):
@@ -79,7 +106,7 @@ MalformedBinaryError = _pick("MalformedBinaryError") or type("MalformedBinaryErr
 AnalysisError = _pick("AnalysisError") or type("AnalysisError", (BattaRError,), {})
 UnsupportedFormatError = _pick("UnsupportedFormatError") or type("UnsupportedFormatError", (BattaRError,), {})
 
-__all__ = ["analyze_elf"]
+__all__ = ["analyze_elf", "get_rendering_module", "set_rendering_module"]
 
 
 def _render_print(render, *args, **kwargs):
@@ -102,7 +129,7 @@ def _render_banner(render, *args, **kwargs):
         banner(*args, **kwargs)
 
 
-def analyze_elf(path, sections, args, summary, *, render=True):
+def _analyze_elf(path, sections, args, summary, *, render=True):
     try:
         from pwn import ELF, context
     except ImportError as exc:
@@ -328,4 +355,21 @@ def analyze_elf(path, sections, args, summary, *, render=True):
                 remaining_note(total - args.limit, args.limit)
         else:
             _render_print(render, f"  {C.YELLOW}No GOT entries{C.RESET}")
+
+
+def analyze_elf(path, sections, args, summary, *, render=True, renderer=None):
+    """Analyze an ELF and optionally render it.
+
+    ``renderer`` is an optional explicit object exposing the rendering helpers
+    (the compatibility module satisfies this). When omitted, the module
+    registered through :func:`set_rendering_module` is used. The injection is
+    scoped to this call via a context variable, so concurrent analyses do not
+    leak a renderer into each other.
+    """
+    token = _ACTIVE_RENDERER.set(renderer) if renderer is not None else None
+    try:
+        return _analyze_elf(path, sections, args, summary, render=render)
+    finally:
+        if token is not None:
+            _ACTIVE_RENDERER.reset(token)
 
