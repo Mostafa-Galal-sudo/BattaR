@@ -2247,6 +2247,35 @@ def detect_filetype(path):
     return "UNKNOWN"
 
 
+def _file_description(output, path):
+    """The description `file` printed after the echoed-path `: ` prefix.
+
+    `file` emits `"<echoed-path>: <description>"`. Splitting on the first `:`
+    breaks on names containing `:`, so the echoed prefix is removed using the
+    path that was actually passed; matching a bare `: ` separator is only a
+    fallback for output whose prefix doesn't match, never a bare `:`. Unknown
+    output is returned unchanged.
+    """
+    text = (output or "").strip()
+    if not text:
+        return text
+
+    resolved = Path(path).resolve()
+    echoed_candidates = {
+        str(path),
+        os.fsdecode(os.fspath(path)),
+        str(resolved),
+        os.fsdecode(os.fspath(resolved)),
+    }
+    for echoed in echoed_candidates:
+        if echoed and text.startswith(echoed + ":"):
+            return text[len(echoed) + 1:].strip()
+
+    if ": " in text:
+        return text.split(": ", 1)[1].strip()
+    return text
+
+
 def get_file_info(path):
     banner("FILE INFO")
     try:
@@ -2260,8 +2289,7 @@ def get_file_info(path):
             shell=False,
             errors="replace",
         ).stdout or "").strip()
-        info = out.split(":", 1)[1].strip() if ":" in out else out
-        kv("Type", info)
+        kv("Type", _file_description(out, path))
     except FileNotFoundError:
         kv("Type", "[!] 'file' utility not found on this system", C.RED)
     except subprocess.TimeoutExpired:
