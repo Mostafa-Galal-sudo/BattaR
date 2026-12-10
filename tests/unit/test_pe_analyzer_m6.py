@@ -30,7 +30,8 @@ def test_battar_analyze_pe_is_extracted_pe_analyzer(battar):
 
 
 def test_actual_main_path_uses_formats_pe(battar):
-    s = inspect.getsource(battar.main)
+    # `main()` dispatches; `_main_single` is the actual single-file pipeline.
+    s = inspect.getsource(battar._main_single)
     assert 'analyze_pe(path, sections, args, summary)' in s
     assert battar.analyze_pe is pe_analyzer.analyze_pe
 

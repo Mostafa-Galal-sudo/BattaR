@@ -2325,6 +2325,68 @@ from battar.reporting.legacy import (
 )  # noqa: E402,F401
 
 
+# Optional external analyzer integrations (item 5/6; never required).
+from battar.integrations import run_binwalk, run_yara  # noqa: E402,F401
+
+
+def render_yara(results, limit=25, all=False):
+    """Render `run_yara` results; `None` means unavailable, `[]` means no match."""
+    banner("YARA RULES")
+    if results is None:
+        print(f"  {C.YELLOW}YARA scan unavailable (no `yara`, no rules, or scan failed); skipped{C.RESET}")
+        print()
+        return
+    if not results:
+        print(f"  {C.GREEN}Rules were applied; no matching rules{C.RESET}")
+        print()
+        return
+    shown = results if all else results[:limit]
+    for match in shown:
+        source = match.get("rule_file") or match.get("source") or ""
+        print(f"  {C.BOLD}{match.get('rule', match.get('name', '?'))}{C.RESET}  {C.GRAY}{source}{C.RESET}")
+    if not all and len(results) > limit:
+        remaining_note(len(results) - limit, limit)
+    print()
+    note("Rule match reports presence of a signature match, not safety, vulnerability, or correctness")
+
+
+def show_yara(path, rules_dir, args=None, *, render=True):
+    results = run_yara(path, rules_dir)
+    if render:
+        render_yara(
+            results,
+            limit=getattr(args, "limit", 25) if args is not None else 25,
+            all=getattr(args, "all", False) if args is not None else False,
+        )
+    return results
+
+
+def render_binwalk(results, extract_dir=None):
+    """Render raw read-only binwalk output; `None` means unavailable."""
+    banner("EMBEDDED DATA (binwalk)")
+    if results is None:
+        print(f"  {C.YELLOW}binwalk scan/extraction unavailable; skipped{C.RESET}")
+        print()
+        return
+    if not results:
+        print(f"  {C.GREEN}binwalk ran; no embedded-data findings reported{C.RESET}")
+    else:
+        for line in results:
+            print(f"  {line}")
+    print()
+    if extract_dir:
+        print(f"  {C.BOLD}Extraction output dir{C.RESET}  {extract_dir}")
+        print(f"  {C.YELLOW}Carved files are for separate manual review; nothing extracted is executed{C.RESET}")
+    print()
+
+
+def show_binwalk(path, extract_dir, args=None, *, render=True):
+    results = run_binwalk(path, extract_dir=extract_dir)
+    if render:
+        render_binwalk(results, extract_dir=extract_dir)
+    return results
+
+
 def show_summary(summary):
     banner("RISK SUMMARY")
 
@@ -2436,10 +2498,123 @@ def parse_args(argv=None):
 from battar.reporting.streaming import _TeeStream  # noqa: E402,F401
 
 
+def _expand_batch_inputs(pattern) -> list[str]:
+    """Expand a directory or glob into a stable, sorted list of readable files.
+
+    No shell expansion, no target execution. `**` recursion is enabled; a plain
+    directory scans recursively; symlinks are included only if `os.path.isfile`
+    can read their target. Broken/unmatched patterns simply produce no files.
+    """
+    import glob as _glob
+
+    pattern_text = os.fsdecode(os.fspath(pattern))
+    if os.path.isdir(pattern_text):
+        matches = _glob.glob(os.path.join(pattern_text, "**", "*"), recursive=True)
+    else:
+        matches = _glob.glob(pattern_text, recursive=True)
+    files = {
+        os.path.abspath(match)
+        for match in matches
+        if os.path.isfile(match)
+    }
+    return sorted(files)
+
+
 def main(argv=None):
     args = parse_args(argv)
     _configure_debug_logging()
+    if getattr(args, "batch", None):
+        return _main_batch(args)
+    return _main_single(args)
 
+
+def _main_batch(args):
+    """Batch driver over `_main_single`; one output document per input file.
+
+    Adds no analysis. Per-file `SystemExit`/handled errors are contained so a
+    malformed sample doesn't stop later files; processing continues; any failed
+    file makes the batch exit 1. With `--json`, each file emits exactly one
+    JSON document, streaming as it completes. Without `--json`, output is
+    separated per file by `_main_single`'s normal rendering.
+    """
+    pattern = args.batch
+    files = _expand_batch_inputs(pattern)
+    output = sys.stdout
+
+    if not files:
+        if args.json:
+            print(json.dumps({
+                "error": f"no files matched: {pattern}",
+                "error_type": "batch_no_matches",
+                "error_code": "BATCH_NO_MATCHES",
+            }, indent=2))
+        else:
+            print(f"{C.RED}[!] No files matched batch pattern: {pattern}{C.RESET}")
+        raise SystemExit(1)
+
+    any_failed = False
+    for index, file_path in enumerate(files):
+        per_file = argparse.Namespace(**vars(args))
+        per_file.binary = file_path
+        per_file.batch = None
+
+        if not args.json:
+            if index:
+                print()
+            print(f"{C.BOLD}{C.CYAN}=== Batch: {file_path} ==={C.RESET}")
+
+        captured = io.StringIO()
+        original_stdout = sys.stdout
+        code = 0
+        sys.stdout = captured
+        try:
+            try:
+                _main_single(per_file)
+            except SystemExit as e:
+                if e.code is None:
+                    code = 0
+                elif isinstance(e.code, int):
+                    code = e.code
+                elif isinstance(e.code, str):
+                    print(e.code)
+                    code = 1
+                else:
+                    code = 1
+            except Exception as e:  # _main_single handles normal failures; contain batch siblings
+                print(json.dumps({
+                    "error": str(e),
+                    "error_type": "internal_error",
+                    "error_code": type(e).__name__,
+                }, indent=2) if args.json else f"{C.RED}[!] {e}{C.RESET}")
+                code = 1
+        except BaseException:
+            rendered = captured.getvalue()
+            if rendered:
+                original_stdout.write(rendered)
+                original_stdout.flush()
+            raise
+        finally:
+            sys.stdout = original_stdout
+
+        rendered = captured.getvalue()
+        if rendered:
+            if args.json:
+                try:
+                    document = json.loads(rendered)
+                except ValueError:
+                    pass
+                else:
+                    rendered = json.dumps(document, separators=(",", ":")) + "\n"
+            output.write(rendered)
+            output.flush()
+        if code:
+            any_failed = True
+
+    if any_failed:
+        raise SystemExit(1)
+
+
+def _main_single(args):
     if not args.json:
         intro_banner()
 
@@ -2523,6 +2698,11 @@ def main(argv=None):
                     msg = "unsupported format — only ELF and PE (exe) are supported"
                     print(f"{C.RED}[!] Unsupported format — this tool only supports ELF and PE (exe).{C.RESET}")
                     raise UnsupportedFormatError(msg)
+
+                if getattr(args, "yara_rules", None):
+                    show_yara(path, args.yara_rules, args)
+                if getattr(args, "extract_embedded", None):
+                    show_binwalk(path, args.extract_embedded, args)
 
                 show_summary(summary)
                 typed_result = summary_to_analysis_result(path, summary, sections=sections)

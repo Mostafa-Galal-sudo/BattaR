@@ -31,13 +31,21 @@ def parse_args(
 ):
     parser = argparse.ArgumentParser(
         prog="battar",
-        description="Quick static recon for ELF & PE (exe) binaries"
+        description="Quick static recon for ELF & PE (exe) binaries",
+        # Keep existing invocation/error wrapping stable; new options appear in
+        # the options list but aren't silently folded into every legacy usage.
+        usage=(
+            "battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n"
+            "              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n"
+            "              [--allow-target-execution] [--json]\n"
+            "              binary"
+        ),
     )
     parser.add_argument(
         "--version", action="version", version=version,
         help="Print the package version and exit",
     )
-    parser.add_argument("binary", help="Path to the binary to analyze")
+    parser.add_argument("binary", nargs="?", help="Path to the binary to analyze")
     parser.add_argument(
         "--section", "--sections", dest="section", nargs="+", metavar="NAME",
         choices=all_sections,
@@ -79,7 +87,22 @@ def parse_args(
         help="Print the risk summary as a single JSON object instead of colored terminal "
              "output — for piping into a report generator or another tool"
     )
+    parser.add_argument(
+        "--yara-rules", metavar="PATH",
+        help="Optional local YARA rules directory/file; run `yara` matching when `yara` is installed"
+    )
+    parser.add_argument(
+        "--extract-embedded", metavar="DIR",
+        help="Explicitly extract embedded data with `binwalk` into DIR when `binwalk` is installed"
+    )
+    parser.add_argument(
+        "--batch", metavar="GLOB",
+        help="Analyze every file matching a directory/glob; with --json emit one JSON document per file"
+    )
     args = parser.parse_args(argv)
+
+    if not args.binary and not args.batch:
+        parser.error("the following arguments are required: binary")
 
     # Fail fast: --auto-offset only applies to `--section exploit`; an invalid
     # combination is an argument error (exit 2), checked before any analysis,

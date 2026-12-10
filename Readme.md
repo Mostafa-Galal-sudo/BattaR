@@ -60,6 +60,10 @@ battar binary --section functions symbols plt got --limit 20
 battar binary --all --min-len 8
 battar binary --json
 battar binary --json --section entropy packer
+battar binary --yara-rules rules/                  # optional YARA matching
+battar firmware.bin --extract-embedded out/        # optional binwalk extraction
+battar --batch "samples/*.bin" --json              # one JSON object per file
+battar --batch samples/ --json                     # recursive directory scan
 ```
 
 Sections: `build`, `packer`, `entropy`, `functions`, `symbols`, `plt`, `got`,

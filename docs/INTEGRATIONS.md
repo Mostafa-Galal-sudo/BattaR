@@ -25,6 +25,8 @@ Accepted optional tools:
 | ROPgadget | ROP/JOP gadget discovery fallback | `ROPgadget` |
 | ropper | ROP gadget discovery fallback | `ropper` |
 | file | file type + ELF BuildID fallback | `file` |
+| YARA | optional signature matching on read-only target bytes | `yara` |
+| binwalk | embedded-data discovery + explicitly requested extraction | `binwalk` |
 
 Discovery uses `shutil.which`. It does not invoke a tool, check its version,
 verify output schema, run target-derived code, or guarantee later success.
@@ -48,6 +50,38 @@ On output it returns `format`, `linker`, `compiler`, `libraries`, `protector`,
 `packer`, `raw`, with `None`/empty fields where not reported. Recognized lines
 include library, linker, protector, packer, and compiler entries according to
 BattaR's parser. Third-party output is not proof of packer identity or safety.
+
+## `run_yara` (feature item 5)
+
+```python
+from battar import run_yara
+
+matches = run_yara("sample.exe", "rules/")
+# None: yara absent, no local rules, scan failure
+# []:  rules ran, no match
+# [{"rule": ..., "rule_file": ..., "target": ...}, ...]
+```
+
+Recursively reads local `.yar` / `.yara` files under `rules_dir`; a single rule
+file is accepted. No third-party ruleset is bundled, no network access occurs.
+CLI `battar sample --yara-rules rules/`; when `yara` is installed it scans and
+renders matching rule names/source files. Signature match presence is not proof
+of safety, vulnerability, correctness, family attribution, or exploitation.
+
+## `run_binwalk` (feature item 6)
+
+```python
+from battar import run_binwalk
+
+entries = run_binwalk("firmware.bin")
+# None: binwalk absent/failure; []: no findings; list[str]: raw output lines
+```
+
+CLI `battar firmware.bin --extract-embedded out/` passes `--extract` plus an
+explicit output directory to `binwalk`; `run_binwalk(path, extract_dir=...)` has
+the same shape. Carved files are created only for separate manual review; none
+is executed by BattaR. No shell string; argv + closed stdin + bounded timeout;
+failure/absence degrades without failing unrelated analysis.
 
 ## `run_capa`
 
