@@ -1,0 +1,104 @@
+# Optional read-only integrations
+
+## Built-in analysis first
+
+BattaR does not require external tools. Built-in parsers, entropy, strings,
+packer, gadget, rendering, legacy JSON, risk v1, and risk v2 analysis continue
+when every optional integration is absent. Required format-parser dependencies
+are separate from best-effort add-ons.
+
+## Discovery
+
+```python
+from battar.integrations import probe_optional_tools
+
+for result in probe_optional_tools():
+    print(result.tool, result.available, result.metadata.get("executable"))
+```
+
+Accepted optional tools:
+
+| Tool | Purpose | Discovery names |
+|---|---|---|
+| Detect It Easy | format/linker/compiler/library/protector/packer hints | `diec`, `die` |
+| capa | capability rules + ATT&CK/namespaces | `capa` |
+| ROPgadget | ROP/JOP gadget discovery fallback | `ROPgadget` |
+| ropper | ROP gadget discovery fallback | `ropper` |
+| file | file type + ELF BuildID fallback | `file` |
+
+Discovery uses `shutil.which`. It does not invoke a tool, check its version,
+verify output schema, run target-derived code, or guarantee later success.
+Each `ToolIntegrationResult` includes availability, discovered executable,
+accepted names, capabilities, limitations, `version=None`, and
+`version_checked=false`. Later invocations can time out, fail, or return
+unparseable output. Tool availability is not proof of a finding. `render`
+controls only rendering.
+
+## `run_diec`
+
+```python
+from battar import run_diec
+
+result = run_diec("sample.elf", timeout=20)
+```
+
+This invokes `diec -i <path>` or `die -i <path>`. Returns `None` when the tool
+is absent, invocation fails, times out, output is empty, or output is unusable.
+On output it returns `format`, `linker`, `compiler`, `libraries`, `protector`,
+`packer`, `raw`, with `None`/empty fields where not reported. Recognized lines
+include library, linker, protector, packer, and compiler entries according to
+BattaR's parser. Third-party output is not proof of packer identity or safety.
+
+## `run_capa`
+
+```python
+from battar import run_capa
+
+result = run_capa("sample.elf", timeout=180)
+```
+
+This invokes `capa -j <path>`. It accepts a `rules` dictionary or discoverable
+top-level rule dictionaries with `meta`. Returns `None` for absent tool,
+invocation failure, timeout, empty output, invalid JSON, or unusable structure.
+Returns a sorted list otherwise; empty match lists differ from `None`. Each
+match contains `name`, `namespace`, `attack`, and values may be incomplete.
+Schema drift is tolerated, not invented. `show_capa(render=...)` controls only
+rendering. Recognized matches are not confirmed vulnerabilities.
+
+## Gadgets
+
+The external gadget dump runs, at most once per cached binary path,
+`ROPgadget --binary <path> --depth 6` if available, or otherwise
+`ropper --file <path> --nocolor`. It parses emitted lines, normalizes instruction
+separators, sorts/deduplicates addresses, caches results, and returns an empty
+dictionary on failure. Local byte-scan results take precedence; external
+fallback runs only when local results lack a requested gadget. ROPgadget and
+ropper do not execute target code. `ropper` is not called with `--emulate`.
+Fallback is limited to requested gadgets, not a universal exploit generator.
+Rendering is skipped when `render=false`.
+
+## `file`
+
+- `get_file_info` uses `file <path>`; missing tool, OS error, timeout, empty
+  output, or malformed output do not prevent local size/path output. Type output
+  degrades with an explanatory value. Format analysis uses magic + parser, not
+  `file` `Type` may vary by `file` version/platform in rendering.
+- `analyze_build_info_elf` uses `file <path>` best-effort to recover ELF
+  BuildID; absent output means `build_id=None`, other `.comment` compiler
+  info remains. Requested analysis runs when rendering is disabled.
+- `pe_is_dotnet` has CLR-directory + `file` fallback + malformed
+  tolerance. It is not full CLR validation.
+
+## Execution + output boundaries
+
+All external analyzer calls use argument vectors, not shell strings; target
+paths are single arguments; `stdin` is closed; `check=false`; `shell=false`;
+timeouts are bounded; output handling is safe; decoding replacement is used
+where applicable. `capture_output=true` is used. External
+stdout/stderr are data, never instructions. No external output can authorize
+target execution. `_DYNAMIC_AUTHORIZED` no.
+
+No `os.system`, `os.exec`, `os.spawn`, `os.posix_spawn`, `os.fork`, `os.forkpty`,
+`subprocess.Popen` target runs, shell invocation, or target-derived code
+execution are added. Separately gated M2 dynamic analysis is unrelated to
+optional read-only analysis tools.
