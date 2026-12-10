@@ -72,12 +72,50 @@ def test_render_gadgets_absolute_order_truncation_and_pie(battar):
     assert "Binary is PIE" in out
 
 
+def test_render_gadgets_prints_byte_scan_offsets_caveat(battar):
+    """Item 13: printed offsets aren't instruction/runtime validated; may be mid-instruction."""
+    elf = FakeElf(text=b"\x5f\xc3", text_addr=0x401000)
+    result = battar.analyze_gadgets(elf)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        battar.render_gadgets(result, _args())
+    out = buf.getvalue()
+    assert "byte-scan" in out.lower()
+    assert "mid-instruction" in out
+    assert "Verify instruction boundaries" in out
+    assert "no instruction-boundary or runtime validation" in out
+    assert "successfully validated" not in out.lower()
+    assert "working exploit" not in out.lower()
+
+
 def test_render_gadgets_empty(battar):
     result = battar.analyze_gadgets(FakeElf(text=b""))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         battar.render_gadgets(result, _args())
     assert "No .text section data available" in buf.getvalue()
+
+
+def test_show_exploit_helper_external_gadgets_are_marked_disassembler_derived(battar, monkeypatch, capsys):
+    """Item 13: external ROPgadget/ropper results aren't BattaR byte-scan / validated."""
+    elf = FakeElf(text=b"\x90\xc3")
+    elf.plt = {}
+    elf.symbols = {}
+    elf.canary = False
+    elf.search = lambda needle: iter(())
+    monkeypatch.setattr(battar, "_first_gadget_with_fallback", lambda gadgets, name, path: (0x1234, True))
+    monkeypatch.setattr(battar, "_first_gadget", lambda gadgets, name: None)
+
+    args = SimpleNamespace(auto_offset=False, allow_target_execution=False, auto_offset_timeout=5)
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        battar.show_exploit_helper("/tmp/sample.elf", elf, args, {})
+
+    out = buf.getvalue()
+    assert "pop rdi; ret (binary)" in out
+    assert "external ROPgadget/ropper disassembler output" in out
+    assert "not BattaR byte-scan" in out
+    assert "BattaR did not validate runtime use" in out
+    assert "verify instruction boundaries" in out.lower()
 
 
 def test_render_gadgets_libc_offsets(battar):

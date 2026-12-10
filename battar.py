@@ -887,6 +887,21 @@ def update_summary_gadgets(summary, result):
     return summary
 
 
+# Byte-scan findings are raw byte-pattern matches in `.text`, not instruction-
+# boundary or runtime validation. External findings come from a disassembler
+# (ROPgadget/ropper), but BattaR itself does not validate their runtime use.
+BYTE_SCAN_GADGET_CAVEAT = (
+    "Offsets from BattaR's own byte-scan are raw byte-pattern matches; "
+    "a match may be mid-instruction. Verify instruction boundaries and context "
+    "in disassembly before use; no instruction-boundary or runtime validation."
+)
+EXTERNAL_GADGET_CAVEAT = (
+    "Source: external ROPgadget/ropper disassembler output, not BattaR byte-scan; "
+    "the tool found an instruction pattern, BattaR did not validate runtime use; "
+    "verify instruction boundaries and context before use."
+)
+
+
 def render_gadgets(result, args):
     """Rendering only. Same output as `show_gadgets(render=True)`; prints; no `summary`."""
     banner("ROP GADGETS")
@@ -927,6 +942,9 @@ def render_gadgets(result, args):
             print(f"  {C.BOLD}{C.MAGENTA}libc + 0x{addr:x}{C.RESET}    {C.BOLD}{name}{C.RESET}")
         if not args.all and total > args.limit:
             remaining_note(total - args.limit, args.limit)
+
+    if binary_gadgets or libc_gadgets:
+        note(BYTE_SCAN_GADGET_CAVEAT)
 
 
 def show_gadgets(elf, args, libc=None, summary=None, *, render=True):
@@ -1472,10 +1490,14 @@ def show_exploit_helper(path, elf, args, summary=None, *, render=True):
     if bits == 64:
         _render_kv(render, "pop rdi; ret (binary)", hex(pop_rdi_bin) if pop_rdi_bin else "Not found", key_width=26,
            color=C.GREEN if pop_rdi_bin else C.YELLOW)
-        if pop_rdi_bin_fallback:
-            _render_note(render, "Not in our own byte-scan — found via ROPgadget/ropper fallback instead")
+        if pop_rdi_bin:
+            _render_note(
+                render,
+                EXTERNAL_GADGET_CAVEAT if pop_rdi_bin_fallback else BYTE_SCAN_GADGET_CAVEAT,
+            )
         if pop_rdi_libc_fallback:
-            _render_note(render, "libc's pop rdi; ret also came from the ROPgadget/ropper fallback, not our own scan")
+            _render_note(render, "libc's pop rdi; ret source: external ROPgadget/ropper disassembler output, "
+                         "not BattaR byte-scan; no BattaR runtime validation; verify instruction boundaries/context.")
 
     if elf.pie:
         _render_note(render, "PIE is enabled — the addresses below are file-relative. You'll need a separate "
