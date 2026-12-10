@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import contextlib
+from pathlib import Path
 
 from battar.analysis import dangerous_apis, entropy, gadgets, packers, strings
 
@@ -113,6 +114,23 @@ def test_first_gadget_delegates_to_first_gadget(battar, monkeypatch):
 
 
 # --- pure modules still free of execution / output / external tools ---
+
+def test_root_reexports_still_resolve_to_extracted_modules(battar):
+    """Item 12: re-exports point at extracted implementations; calls unchanged."""
+    assert battar.pe_is_dotnet.__module__ == "battar.formats.pe.extras"
+    assert battar.pe_overlay_info.__module__ == "battar.formats.pe.extras"
+    assert battar.pe_tls_callback_count.__module__ == "battar.formats.pe.extras"
+    assert battar.pe_resource_scan.__module__ == "battar.formats.pe.extras"
+    assert battar.pe_entry_point_bytes.__module__ == "battar.formats.pe.extras"
+    assert battar.pe_section_perms.__module__ == "battar.formats.pe.extras"
+    assert battar._TeeStream.__module__ == "battar.reporting.streaming"
+    assert battar._positive_int.__module__ == "battar.cli_parsing"
+
+
+def test_battar_line_count_materially_reduced():
+    root = Path(__file__).resolve().parents[2] / "battar.py"
+    assert len(root.read_text(encoding="utf-8").splitlines()) < 2500
+
 
 def test_pure_modules_have_no_subprocess_or_rendering():
     import inspect

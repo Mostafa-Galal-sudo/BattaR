@@ -2054,162 +2054,15 @@ def show_build_info_pe(pe):
         kv("PDB Path", "Not present / stripped")
 
 
-def pe_is_dotnet(pe, diec_result=None, path=None):
-    """CLR/.NET check with three independent fallbacks, since a protector
-    (e.g. Confuser) can tamper with the optional header in ways that make
-    pefile fail to auto-populate DIRECTORY_ENTRY_COM_DESCRIPTOR even though
-    the file genuinely is a .NET assembly:
-      1. pefile's normal parsed attribute (works for untampered files)
-      2. the raw COM-descriptor data-directory entry (index 14) checked by
-         hand — survives a shrunk NumberOfRvaAndSizes or other quirks that
-         stop pefile from building the attribute
-      3. diec's opinion, if it ran
-      4. `file`/libmagic's opinion (path given) — this is what caught it
-         when the other three missed a Confuser-protected sample: `file`
-         reported '... Mono/.Net assembly' straight from its own signature
-         database, independent of anything pefile parses
-    """
-    if hasattr(pe, "DIRECTORY_ENTRY_COM_DESCRIPTOR"):
-        return True
-    try:
-        dd = pe.OPTIONAL_HEADER.DATA_DIRECTORY
-        if len(dd) > 14 and dd[14].VirtualAddress and dd[14].Size:
-            return True
-    except Exception:
-        pass
-    if diec_is_dotnet(diec_result):
-        return True
-    if path:
-        try:
-            out = subprocess.run(["file", path], capture_output=True, text=True, timeout=5).stdout
-            if re.search(r"mono|\.net", out, re.IGNORECASE):
-                return True
-        except Exception:
-            pass
-    return False
-
-
-def pe_entry_point_bytes(pe, n=32):
-    try:
-        rva = pe.OPTIONAL_HEADER.AddressOfEntryPoint
-        return pe.get_data(rva, n)
-    except Exception:
-        return None
-
-
-# `match_entry_point_signature` extracted to `src/battar/analysis/packers.py`.
-
-def pe_section_perms(sec):
-    r = bool(sec.IMAGE_SCN_MEM_READ)
-    w = bool(sec.IMAGE_SCN_MEM_WRITE)
-    x = bool(sec.IMAGE_SCN_MEM_EXECUTE)
-    return r, w, x
-
-
-def pe_overlay_info(path, pe):
-    """Bytes appended after the last section AND after any Authenticode
-    certificate table / COFF symbol table — i.e. data the PE format doesn't
-    account for at all. A large unexplained overlay is a classic
-    self-extracting-dropper / trojanized-installer technique. Legitimate
-    non-stripped MinGW/MSVC debug builds routinely carry a COFF symbol
-    table appended after the last section — that's excluded here so it
-    isn't mistaken for a dropper payload. Returns (overlay_size, cert_present)."""
-    try:
-        file_size = os.path.getsize(path)
-        end_of_sections = max((s.PointerToRawData + s.SizeOfRawData) for s in pe.sections)
-        sec_dir = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]  # IMAGE_DIRECTORY_ENTRY_SECURITY
-        cert_present = bool(sec_dir.VirtualAddress and sec_dir.Size)
-        # For this one directory entry, VirtualAddress is actually a raw
-        # file offset (PE spec special-case), not an RVA.
-        end_of_known = max(end_of_sections, sec_dir.VirtualAddress + sec_dir.Size) if cert_present else end_of_sections
-
-        sym_ptr = pe.FILE_HEADER.PointerToSymbolTable
-        num_syms = pe.FILE_HEADER.NumberOfSymbols
-        if sym_ptr and num_syms:
-            # 18-byte fixed-size symbol records, followed by a 4-byte string
-            # table length field (itself included in that length).
-            sym_table_end = sym_ptr + num_syms * 18
-            try:
-                str_table_len = int.from_bytes(open(path, "rb").read()[sym_table_end:sym_table_end + 4] or b"\x00\x00\x00\x00", "little")
-            except Exception:
-                logger.debug("COFF symbol-table length unreadable in %s", path, exc_info=True)
-                str_table_len = 0
-            end_of_known = max(end_of_known, sym_table_end + max(str_table_len, 4))
-
-        overlay = max(0, file_size - end_of_known)
-        return overlay, cert_present
-    except Exception:
-        logger.debug("overlay computation failed for %s", path, exc_info=True)
-        return 0, False
-
-
-def pe_tls_callback_count(pe):
-    """Number of TLS callbacks registered (0 if no TLS directory). Executing
-    before the real entry point, these are a common anti-debug/anti-analysis
-    spot for packers and protectors — currently invisible to this tool."""
-    if not hasattr(pe, "DIRECTORY_ENTRY_TLS"):
-        return 0
-    try:
-        tls = pe.DIRECTORY_ENTRY_TLS.struct
-        cb_va = tls.AddressOfCallBacks
-        if not cb_va:
-            return 0
-        is_64 = pe.OPTIONAL_HEADER.Magic == 0x20B
-        ptr_size = 8 if is_64 else 4
-        base = pe.OPTIONAL_HEADER.ImageBase
-        rva = cb_va - base
-        count = 0
-        for i in range(64):  # sane upper bound, real lists are tiny
-            raw = pe.get_data(rva + i * ptr_size, ptr_size)
-            val = int.from_bytes(raw, "little")
-            if val == 0:
-                break
-            count += 1
-        return count
-    except Exception:
-        return 0
-
-
-def pe_resource_scan(pe):
-    """Walk the resource tree (Type -> Name -> Language -> leaf data) and
-    flag entries whose entropy is high AND whose type isn't one where high
-    entropy is normal (icons/bitmaps/cursors are already-compressed image
-    data — flagging those as 'packed' is a common false positive). Also
-    reports whether a VERSION resource exists at all, since legitimate
-    signed software usually carries one and malware/packed samples often
-    don't."""
-    suspicious = []
-    has_version = False
-    if not hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"):
-        return suspicious, has_version
-
-    try:
-        for res_type in pe.DIRECTORY_ENTRY_RESOURCE.entries:
-            type_id = res_type.struct.Id if res_type.name is None else None
-            type_name = RESOURCE_TYPE_NAMES.get(type_id, str(res_type.name) if res_type.name else f"ID_{type_id}")
-            if type_id == 16:
-                has_version = True
-            if not hasattr(res_type, "directory"):
-                continue
-            for res_name in res_type.directory.entries:
-                if not hasattr(res_name, "directory"):
-                    continue
-                for res_lang in res_name.directory.entries:
-                    data_entry = getattr(res_lang, "data", None)
-                    if not data_entry:
-                        continue
-                    try:
-                        raw = pe.get_data(data_entry.struct.OffsetToData, data_entry.struct.Size)
-                    except Exception:
-                        continue
-                    if not raw:
-                        continue
-                    ent = shannon_entropy(raw)
-                    if ent >= 7.5 and type_id not in RESOURCE_TYPES_HIGH_ENTROPY_NORMAL:
-                        suspicious.append((type_name, ent, len(raw)))
-    except Exception:
-        pass
-    return suspicious, has_version
+# PE helpers extracted to src/battar/formats/pe/extras.py; re-exported.
+from battar.formats.pe.extras import (  # noqa: E402,F401
+    pe_entry_point_bytes,
+    pe_is_dotnet,
+    pe_overlay_info,
+    pe_resource_scan,
+    pe_section_perms,
+    pe_tls_callback_count,
+)
 
 
 def resolve_symbol(addr, funcs):
@@ -2476,134 +2329,22 @@ def show_summary(summary):
          "dangerous interesting for a fuller picture")
 
 
-def _positive_int(min_value=0):
-    def validator(value):
-        try:
-            ivalue = int(value)
-        except ValueError:
-            raise argparse.ArgumentTypeError(f"{value!r} is not an integer")
-        if ivalue < min_value:
-            raise argparse.ArgumentTypeError(f"must be >= {min_value}, got {ivalue}")
-        return ivalue
-    return validator
+from battar.cli_parsing import _positive_int  # noqa: E402,F401
+from battar.cli_parsing import parse_args as _parse_args  # noqa: E402
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="battar",
-        description="Quick static recon for ELF & PE (exe) binaries"
+    """Root compatibility wrapper around :mod:`battar.cli_parsing`."""
+    return _parse_args(
+        argv,
+        all_sections=ALL_SECTIONS,
+        default_limit=DEFAULT_LIMIT,
+        version=__version__,
+        dynamic_execution_flag=DYNAMIC_EXECUTION_FLAG,
     )
-    parser.add_argument(
-        "--version", action="version", version=__version__,
-        help="Print the package version and exit",
-    )
-    parser.add_argument("binary", help="Path to the binary to analyze")
-    parser.add_argument(
-        "--section", "--sections", dest="section", nargs="+", metavar="NAME",
-        choices=ALL_SECTIONS,
-        help=f"Only show these listing sections. Choices: {', '.join(ALL_SECTIONS)}. "
-             f"(file info & protections always print)"
-    )
-    parser.add_argument(
-        "--all", action="store_true",
-        help="Show every entry in listing sections (no truncation)"
-    )
-    parser.add_argument(
-        "--limit", type=_positive_int(0), default=DEFAULT_LIMIT, metavar="N",
-        help=f"Max rows to show per listing section before truncating (default: {DEFAULT_LIMIT})"
-    )
-    parser.add_argument(
-        "--min-len", type=_positive_int(1), default=4, metavar="N",
-        help="Minimum length for the strings section (default: 4)"
-    )
-    parser.add_argument(
-        "--auto-offset", action="store_true",
-        help="DYNAMIC: actually run the target locally with a cyclic pattern to auto-detect the "
-             "overflow OFFSET for --section exploit. Off by default. NOT sufficient on its own: "
-             "requires explicit authorization via " + DYNAMIC_EXECUTION_FLAG + ", TTY confirmation, "
-             "and a verified safe environment, else refused."
-    )
-    parser.add_argument(
-        "--auto-offset-timeout", type=_positive_int(1), default=5, metavar="SECONDS",
-        help="How long to wait for the target to crash during --auto-offset (default: 5)"
-    )
-    parser.add_argument(
-        DYNAMIC_EXECUTION_FLAG, dest="allow_target_execution", action="store_true",
-        help="DYNAMIC SAFETY: explicitly authorize BattaR to execute the analyzed target "
-             "locally for authorized dynamic analysis (e.g. --auto-offset). Requires a TTY "
-             "confirmation interactively, a verified safe environment, and is REFUSED if those "
-             "cannot be established. Without this flag, static analysis never executes the target."
-    )
-    parser.add_argument(
-        "--json", action="store_true",
-        help="Print the risk summary as a single JSON object instead of colored terminal "
-             "output — for piping into a report generator or another tool"
-    )
-    args = parser.parse_args(argv)
-
-    # Fail fast: --auto-offset only applies to `--section exploit`; an invalid
-    # combination is an argument error (exit 2), checked before any analysis,
-    # target inspection, or dynamic-safety prompting happens.
-    if args.auto_offset and (not args.section or "exploit" not in args.section):
-        parser.error("--auto-offset requires --section exploit (nothing else can apply it)")
-
-    return args
 
 
-class _TeeStream:
-    """A `sys.stdout` replacement that spools output to a real-fileno tempfile
-    and, when ``live`` is set, forwards every write immediately.
-
-    Successful output ordering and content are unchanged; what changes is *when*
-    output reaches the real terminal, and that nothing captured is lost on
-    teardown. `fileno()` returns the spool's file descriptor, which pwntools
-    needs; output another process writes straight to that descriptor would only
-    reach the spool, as before. All setup/teardown is owned by `main()`.
-    """
-
-    def __init__(self, spool, live=None):
-        self.spool = spool
-        self.live = live
-
-    # io.TextIOBase-style surface the prints and libraries inside analysis use.
-    @property
-    def encoding(self):
-        return getattr(self.spool, "encoding", "utf-8")
-
-    @property
-    def closed(self):
-        return self.spool.closed
-
-    def write(self, text):
-        if not isinstance(text, str):  # print() always sends str; be forgiving
-            text = str(text)
-        self.spool.write(text)
-        self.spool.flush()
-        if self.live is not None:
-            self.live.write(text)
-            self.live.flush()
-        return len(text)
-
-    def writelines(self, lines):
-        for line in lines:
-            self.write(line)
-
-    def flush(self):
-        try:
-            self.spool.flush()
-        except Exception:
-            pass
-        if self.live is not None:
-            try:
-                self.live.flush()
-            except Exception:
-                pass
-
-    def isatty(self):
-        return self.spool.isatty()
-
-    def fileno(self):
-        return self.spool.fileno()
+from battar.reporting.streaming import _TeeStream  # noqa: E402,F401
 
 
 def main(argv=None):
