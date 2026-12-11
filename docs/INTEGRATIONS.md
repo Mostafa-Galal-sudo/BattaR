@@ -1,5 +1,42 @@
 # Optional read-only integrations
 
+## Static-only unpacking (`unpack`)
+
+```bash
+battar sample.elf --section unpack
+battar sample.elf --section unpack --json
+```
+
+Additive; only explicit `unpack`. Reuses current packer/protector verdict;
+internally requests `packer`. No output change without `unpack`. No target
+execution, no emulation, no original modification. Current `STATIC_UNPACKERS`
+only `UPX -> upx -d`. Optional `upx`; `shutil.which`. Copy in private temp dir
+(`0700`); `upx -d COPY`, original untouched. Successful output `unpacked_path`
++ original + output + `returncode` + `stderr` + `stdout`; `success` only on
+returncode0 + output exists; no claim complete/correct; no automatic cleanup on
+success; `_cleanup_directory(temp_dir)` when inspection finished. Failed temp
+cleaned; no output. Timeout `UNPACK_TIMEOUT=60`; argv no shell; closed stdin;
+`check=false`; bounded; optional tool absent/failure doesn't affect other
+analysis. No network; no package/binary install; no invented other packers.
+
+Detected UPX + no `upx`: `attempted=false`, `success=false`, explicit reason;
+UPX + tool + `run_static_unpack` called: `attempted=true`, `success=result`;
+nonzero `returncode`, `stderr`, `stdout`, `success=false`, `unpacked_path=None`;
+`None` from `run_static_unpack` `success=false`. Otherwise detected named
+packer/protector `attempted=false`, `success=false`, `reason`. Structured
+refusal named packer:
+`Protector detected: <name>. Static unpacking not supported for this packer —
+it requires running the sample to recover the original code. Use a dedicated
+dynamic-unpacking workflow (e.g. Scylla, PE-sieve) in an isolated, disposable
+VM.` No claim attempted; no name `No packer/protector detected; nothing to
+unpack`. `unpack` JSON additive `attempted`, `success`, `name`, `packer`,
+`format`, `unpacked_path`, `reason`, optional `returncode`, `stderr`, `stdout`,
+`tool`, `temp_dir`. Terminal + `--json`. Risk v1 + legacy output + rendering +
+schema unchanged; no risk v2 feed. Suggested dynamic tools not run.
+Out of scope: generic unpacking, unknown packers, VMProtect, Themida, Enigma,
+custom crypter, VM-based protector, emulation, OEP scanning, process injection,
+debugging, runtime key recovery.
+
 ## Offline local libc identification + offset lookup (feature item 3)
 
 Opt-in for `battar sample --section exploit`. No network, no target execution,
@@ -166,6 +203,7 @@ Accepted optional tools:
 | file | file type + ELF BuildID fallback | `file` |
 | YARA | optional signature matching on read-only target bytes | `yara` |
 | binwalk | embedded-data discovery + explicitly requested extraction | `binwalk` |
+| UPX | allow-listed static unpacking on a private copy (not read-only against copy; original read-only) | `upx` |
 
 Discovery uses `shutil.which`. It does not invoke a tool, check its version,
 verify output schema, run target-derived code, or guarantee later success.

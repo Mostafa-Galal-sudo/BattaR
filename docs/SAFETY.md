@@ -28,6 +28,37 @@ Their output is untrusted data, not instructions. A tool itself can have its
 own risks; users should install reputable versions in an isolated analysis
 environment. No shell invocation or `--emulate`. No network invocation is added.
 
+### Static unpacking (opt-in `unpack`)
+
+Only allow-listed packers with known reversible, non-code-executing transforms.
+Currently `UPX` only, using optional `upx`; `STATIC_UNPACKERS`. `upx -d` runs
+against a private copy in a private temp directory (`0700`); original input is
+never modified, in place, or named to `upx`. Argv array, `shell=false`, closed
+stdin, bounded timeout, `check=false`; absence/failure degrades; original +
+output paths shown on success. Success means `upx` returned 0 + output exists,
+not semantic proof the dump is complete/correct; verify independently. `stderr`,
+`stdout`, `returncode`, `success`, `attempted`, `reason`, `unpacked_path`; no
+false `attempted`. Generated output isn't run. No network. No other packer.
+
+Unsupported detected packer/protector gets named refusal, not silence:
+`Protector detected: <name>. Static unpacking not supported for this packer —
+it requires running the sample to recover the original code. Use a dedicated
+dynamic-unpacking workflow (e.g. Scylla, PE-sieve) in an isolated, disposable
+VM.` The suggested external dynamic workflow is informational only and was not
+run; it must remain separately authorized in a disposable lab. No matching
+packer -> `No packer/protector detected; nothing to unpack.`
+
+**Generic unpacking remains out of scope.** Arbitrary unknown packers can't be
+statically recovered; original-entry-point + memory dumping requires running
+target. VMProtect, Themida, Enigma, custom crypters, VM-based protectors,
+every VM protector, emulation (Unicorn), packer-stub execution, best-effort
+unknown-packer fallback aren't supported statically or dynamically by this
+feature. Suggested Scylla/PE-sieve tools are not invoked or added. External
+`upx` itself may have its own risks; use reputable versions in an isolated
+analysis environment. No change to any dynamic-execution gate; `unpack` doesn't
+grant `_DYNAMIC_AUTHORIZED`. Static unpacking is decompression-only, never
+execution.
+
 Ordinary `analyze_elf`, `analyze_pe`, `show_*`, `render_*`, `render=true`,
 `render=false`, `render`, `show_build_info_elf`, `show_build_info_pe`, and
 `probe_optional_tools`. Ordinary analysis + rendering paths do not spawn

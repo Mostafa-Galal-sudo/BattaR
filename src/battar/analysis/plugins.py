@@ -109,6 +109,7 @@ BUILTIN_SECTIONS = {
     "sections", "imports", "exports", "strings", "interesting", "dangerous",
     "exploit", "gadgets",
     "disasm", "xrefs", "callgraph", "format-string", "rop-chain",
+    "unpack",
 }
 # Optional additive sections already registered by `battar.py`, kept explicit;
 # `CLI_SECTIONS` discovered at runtime takes precedence when root is loaded.

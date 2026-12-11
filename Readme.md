@@ -64,8 +64,8 @@ battar binary --yara-rules rules/                  # optional YARA matching
 battar firmware.bin --extract-embedded out/        # optional binwalk extraction
 battar binary --report html report.html            # self-contained HTML from same summary + findings
 battar sample.elf --section exploit --libc-db libc.json --libc-leak puts=0x7f...  # offline local libc match
+battar binary --section unpack                     # optional UPX on a copy; unsupported packers refused
 battar diff original.elf patched.elf --json          # structural + name-matched byte diff
-battar binary --report html report.html            # self-contained HTML from same summary + findings
 battar --batch "samples/*.bin" --json              # one JSON object per file
 battar --batch samples/ --json                     # recursive directory scan
 ```
@@ -78,7 +78,9 @@ Additive pure-static sections: `disasm`, `xrefs`, `callgraph`. `format-string`
 additive printf-family call-site analysis + varargs-position output (`%N$p`,
 `%1$p`, `%2$p`, ...; which argument supplies `format`; observed `lea` source
 incl. `[rbp-N]`, RIP-relative, absolute, unknown); numeric `N` isn't invented
-without runtime marker evidence. `rop-chain`. `disasm` uses
+without runtime marker evidence. `rop-chain`. `unpack` optional allow-listed
+UPX-on-copy + named refusal for unsupported packers; originals untouched; no
+target execution; see `docs/SAFETY`. `disasm` uses
 optional Capstone x86-32/x86-64 disassembly; `xrefs` reports observed call,
 jump, memory, string, and data references matched to scanned address-mapped
 strings; `callgraph` reports statically observed caller→callee edges plus known

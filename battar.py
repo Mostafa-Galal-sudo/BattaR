@@ -296,7 +296,7 @@ ALL_SECTIONS = [
 # opt-in `--section` choices only; they are NOT added to ALL_SECTIONS, so a
 # plain `battar <path>` run keeps its original work + output.
 CFG_SECTIONS = ["disasm", "xrefs", "callgraph"]
-CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS, "format-string", "rop-chain"]
+CLI_SECTIONS = [*ALL_SECTIONS, *CFG_SECTIONS, "format-string", "rop-chain", "unpack"]
 
 # ROP gadgets as raw byte sequences. Any address where these exact bytes occur
 # is a usable gadget when jumped to directly — the byte stream doesn't need to
@@ -1218,6 +1218,32 @@ def render_rop_chain(result, args=None):
               f"runtime_reachability_verified={item['runtime_reachability_verified']}")
     for caveat in result.get("caveats", []):
         note(caveat)
+    print()
+
+
+def render_unpack(result):
+    """Terminal rendering; refusal never implies attempted unpacking."""
+    banner("STATIC UNPACK")
+    name = result.get("name") or result.get("packer")
+    if result.get("success"):
+        print(f"  {C.GREEN}[+] Statically unpacked copy created{C.RESET}")
+        print(f"      protector={name}; tool={result.get('tool')}")
+        print(f"      unpacked_path={result.get('unpacked_path')}")
+        print(f"      original untouched; returncode={result.get('returncode')}")
+        print(f"      reason={result.get('reason')}")
+    elif result.get("attempted"):
+        print(f"  {C.RED}[!] Unpack attempt did not produce an unpacked copy{C.RESET}")
+        print(f"      protector={name}; tool={result.get('tool')}; returncode={result.get('returncode')}")
+        print(f"      reason={result.get('reason')}")
+    elif name:
+        print(f"  {C.YELLOW}{result.get('reason') or 'Unpack unavailable'}{C.RESET}")
+    else:
+        print(f"  {C.GREEN}{result.get('reason') or 'No packer/protector detected; nothing to unpack.'}{C.RESET}")
+
+    if result.get("stderr"):
+        print(f"  {C.GRAY}stderr:{C.RESET}\n{result['stderr']}")
+    if result.get("stdout"):
+        print(f"  {C.GRAY}stdout:{C.RESET}\n{result['stdout']}")
     print()
 
 
@@ -3478,10 +3504,15 @@ def _main_single(args):
                 get_file_info(path)
 
                 ftype = detect_filetype(path)
+                analysis_sections = set(sections)
+                if "unpack" in analysis_sections:
+                    # `unpack` depends on the already-existing packer verdict;
+                    # request discovery only for this explicitly selected section.
+                    analysis_sections.add("packer")
                 if ftype == "ELF":
-                    analyze_elf(path, sections, args, summary)
+                    analyze_elf(path, analysis_sections, args, summary)
                 elif ftype == "PE":
-                    analyze_pe(path, sections, args, summary)
+                    analyze_pe(path, analysis_sections, args, summary)
                 else:
                     msg = "unsupported format — only ELF and PE (exe) are supported"
                     print(f"{C.RED}[!] Unsupported format — this tool only supports ELF and PE (exe).{C.RESET}")
@@ -3516,6 +3547,14 @@ def _main_single(args):
                             "missing": [],
                             "caveats": [],
                         }, args)
+
+                # ── Item: static-only unpacking (copy; never original; no execution)
+                unpack_result = None
+                if "unpack" in sections:
+                    from battar.analysis.unpacking import unpack_result as _unpack_result
+
+                    unpack_result = _unpack_result(path, summary, format=ftype)
+                    render_unpack(unpack_result)
 
                 render_plugins(
                     {"path": path, "format": ftype, "summary": summary, "sections": sorted(sections)},
@@ -3574,7 +3613,10 @@ def _main_single(args):
             if exit_code:
                 print(json.dumps(error, indent=2))
             else:
-                print(json.dumps(build_legacy_json_from_result(typed_result), indent=2))
+                document = build_legacy_json_from_result(typed_result)
+                if any(section == "unpack" for section in sections):
+                    document["unpack"] = unpack_result
+                print(json.dumps(document, indent=2))
         else:
             _replay_captured()
 

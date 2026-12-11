@@ -27,6 +27,7 @@ OPTIONAL_TOOLS: tuple[tuple[str, tuple[str, ...], list[str]], ...] = (
     ("file", ("file",), ["file-type identification"]),
     ("yara", ("yara",), ["signature matching"]),
     ("binwalk", ("binwalk",), ["embedded-data discovery", "explicit extraction"]),
+    ("upx", ("upx",), ["allow-listed static unpacking on a private copy"]),
 )
 
 

@@ -83,8 +83,11 @@ dev = ["pytest>=8.0", "pytest-cov>=5.0", "pytest-timeout>=2.0", "jsonschema>=4.0
 
 Core `dependencies` remains empty. Missing `pwntools` `pefile` do not
 prevent `pip install .`. Requested ELF/PE analysis reports `MissingDependencyError`
-when required parser isn't installed. Best-effort `file`, `diec`, `die`, `capa`,
-`ROPgadget`, `ropper` are `shutil.which` optional. No target tools are
+when required parser isn't installed. Best-effort `file`, `diec`, `die`, `capa`, `ROPgadget`, `ropper`, `upx`,
+`yara`, `binwalk` are `shutil.which` optional; `capstone` is a separate
+optional Python extra (`capstone`). No third-party binary/package is bundled;
+nothing is installed by this feature. `upx` runs only with explicit `unpack`
+on a copy. No target tools are
 needed for `battar --help`. No shell packaging commands are run by BattaR
 analysis.
 

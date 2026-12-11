@@ -32,6 +32,7 @@ and exact CLI sections are documented in the primary readme.
 | [Packaging](PACKAGING.md) | `src` layout; `setup.py`; `battar.cli`; `battar_root`; wheel building; optional extras; clean-wheel verification. |
 | [Repository assets](ASSETS.md) | Binary/media `.gitattributes`; measured `assets/demo.gif`; no automatic history rewriting; explicit no-LFS migration decision. |
 | [Analyzer plugins](PLUGINS.md) | `register(analysis_name, pure_fn)` contract; pure context; output types; evidence; ordering; failure; no first-party plugins; no execution/sandbox. |
+| [Static unpacking](../unpacking-plan.md) | UPX-only copy-safe `unpack`; no execution; unsupported named refusal; risk/baseline unchanged. |
 | [Execution-path inventory](execution-path-inventory.md) | Historical/updated inventory of ordinary static paths, read-only external tools, separately gated dynamic execution. |
 | [Security](security.md) | Security policy + additional security notes. |
 | [Legacy README](LEGACY_README.md) | Original pre-M10 `Readme.md`, preserved verbatim; historical claims are not current verification. |

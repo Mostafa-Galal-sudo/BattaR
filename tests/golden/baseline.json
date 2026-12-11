@@ -325,7 +325,7 @@
         "nope"
       ],
       "returncode": 2,
-      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets, disasm, xrefs, callgraph, format-string, rop-chain)\n",
+      "stderr": "usage: battar [-h] [--version] [--section NAME [NAME ...]] [--all] [--limit N]\n              [--min-len N] [--auto-offset] [--auto-offset-timeout SECONDS]\n              [--allow-target-execution] [--json]\n              binary\nbattar: error: argument --section/--sections: invalid choice: 'nope' (choose from build, packer, entropy, functions, symbols, plt, got, sections, imports, exports, strings, interesting, dangerous, exploit, gadgets, disasm, xrefs, callgraph, format-string, rop-chain, unpack)\n",
       "stdout": ""
     },
     "empty_json": {
@@ -975,7 +975,7 @@
   },
   "note": "Characterization baseline for the unmodified battar.py at M0. Regenerate with: python scripts/capture_baseline.py",
   "provenance": {
-    "battar_sha256": "0157c1a168e08ea675c639dba0e82f0656d0cd207eedca610a0c8464b2db2225",
+    "battar_sha256": "c757ff2b19a0780e22afc9153524a1c7897113648f6ccee54a89de37ea01e51f",
     "file": false,
     "fixture_manifest_sha256": "03fc6dce24b707d3c42b3a7fc5160a2c3d243bb39ba5ce7e16c2c2b2fa252517",
     "pefile": "2024.8.26",
