@@ -83,13 +83,21 @@ addr_line = _forward("addr_line")
 run_diec = _forward("run_diec")
 run_capa = _forward("run_capa")
 
-# --- M2 error classes bound from the compatibility module ---
+# --- M2 error classes bound from the explicitly registered compatibility module ---
+# Core already defines a proper exception hierarchy. There is NO sys.modules
+# name scan and NO synthetic placeholder type. Root `battar.py` registers its
+# rendering/compatibility module (and its public exception classes) explicitly;
+# standalone use can fall back to battar.core.exceptions without losing identity.
+
+from battar.core import exceptions as _core_exceptions
+
 
 def _exc(name):
-    for mn in ("battar_under_test", "battar", "__main__"):
-        m = sys.modules.get(mn)
-        if m is not None and hasattr(m, name):
-            return getattr(m, name)
+    module = get_rendering_module()
+    if module is not None and hasattr(module, name):
+        return getattr(module, name)
+    if hasattr(_core_exceptions, name):
+        return getattr(_core_exceptions, name)
     raise RuntimeError(name)
 
 
@@ -100,11 +108,11 @@ def _pick(name):
         return None
 
 
-BattaRError = _pick("BattaRError") or type("BattaRError", (Exception,), {})
-MissingDependencyError = _pick("MissingDependencyError") or type("MissingDependencyError", (BattaRError,), {})
-MalformedBinaryError = _pick("MalformedBinaryError") or type("MalformedBinaryError", (BattaRError,), {})
-AnalysisError = _pick("AnalysisError") or type("AnalysisError", (BattaRError,), {})
-UnsupportedFormatError = _pick("UnsupportedFormatError") or type("UnsupportedFormatError", (BattaRError,), {})
+BattaRError = _pick("BattaRError") or _core_exceptions.BattaRError
+MissingDependencyError = _pick("MissingDependencyError") or _core_exceptions.MissingDependencyError
+MalformedBinaryError = _pick("MalformedBinaryError") or _core_exceptions.MalformedBinaryError
+AnalysisError = _pick("AnalysisError") or _core_exceptions.AnalysisError
+UnsupportedFormatError = _pick("UnsupportedFormatError") or _core_exceptions.UnsupportedFormatError
 
 __all__ = ["analyze_elf", "get_rendering_module", "set_rendering_module"]
 

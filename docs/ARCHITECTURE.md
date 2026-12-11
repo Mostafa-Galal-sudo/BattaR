@@ -32,6 +32,36 @@ original `summary`. There is no `AnalysisResult` migration, event bus, or silent
 schema replacement. Existing CLI output, output ordering, truncation, error
 handling, legacy JSON, and risk v1 remain authoritative.
 
+## Compatibility-root structure + size budget
+
+Repository-root `battar.py` remains a working compatibility re-export + thin
+dispatch entry point; `battar.cli:main` + `setup.py` `BuildPy -> battar_root`
+packaging are unchanged. `_SRC` package shadowing remains. New `--section`
+features put pure analysis/rendering in `src/battar/`, not inline in `battar.py`.
+**Any argument validation for a new `--section` belongs in
+`src/battar/cli_parsing.py`, not inline in `battar.py`, going forward.** Shared
+rendering registration still points at this root module; explicitly registered
+root helpers are resolved at call time. Public names moved verbatim keep
+`from battar import ...` + monkeypatch compatibility re-exports.
+
+Exploit cluster extracted verbatim to `formats.elf.exploit`. Public
+`show_exploit_helper`, `verify_strategy_a`, `verify_strategy_b`,
+`verify_strategy_c`, `verify_strategy_d`, `verify_with_alignment_retry`,
+`print_verification_result` re-exported. No dynamic safety check rewritten;
+no output/rendering/schema changes. Extraction includes `_render_libc_db_status`
++ `_render_verification`.
+
+Current measured size: `battar.py` **2824 lines** after removing **810 lines**
+(`show_exploit_helper` + four `verify_strategy_*` + exploit rendering helpers)
+from a measured **3634-line** starting point. (Earlier plan's `2578` figure is
+historical, not reproducible in this tree.) CI-backed test
+`test_battar_line_count_materially_reduced` ceiling **3000**, measured headroom
+~176; revisit explicitly, never silently raise. Remaining current largest
+blocks include `_main_single`, `_diff_snapshot`, `_build_elf_rop_chain`,
+`_attempt_offset_once`, `show_summary`, `_main_batch`; no extraction required
+now. Item4 of cleanup doesn't extract those blocks. Original remaining-block
+notes (`cli_parsing` argument placement) reflected above.
+
 ## M1–M10 milestone map
 
 1. **M1 typed model:** `core` dataclasses, enums, evidence, schema `2.0.0`.

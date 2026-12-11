@@ -128,8 +128,15 @@ def test_root_reexports_still_resolve_to_extracted_modules(battar):
 
 
 def test_battar_line_count_materially_reduced():
+    """Measured 2824 after ~810-line exploit extraction; ~176 headroom.
+
+    Revisit explicitly, don't silently raise. Feature-expansion items should
+    land in src/battar/ rather than growing this compatibility entry point.
+    """
     root = Path(__file__).resolve().parents[2] / "battar.py"
-    assert len(root.read_text(encoding="utf-8").splitlines()) < 3700
+    line_count = len(root.read_text(encoding="utf-8").splitlines())
+    ceiling = 3000
+    assert line_count < ceiling, f"battar.py has {line_count} lines; ceiling {ceiling}"
 
 
 def test_pure_modules_have_no_subprocess_or_rendering():
