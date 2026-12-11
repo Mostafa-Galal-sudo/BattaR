@@ -65,6 +65,7 @@ battar firmware.bin --extract-embedded out/        # optional binwalk extraction
 battar binary --report html report.html            # self-contained HTML from same summary + findings
 battar sample.elf --section exploit --libc-db libc.json --libc-leak puts=0x7f...  # offline local libc match
 battar diff original.elf patched.elf --json          # structural + name-matched byte diff
+battar binary --report html report.html            # self-contained HTML from same summary + findings
 battar --batch "samples/*.bin" --json              # one JSON object per file
 battar --batch samples/ --json                     # recursive directory scan
 ```

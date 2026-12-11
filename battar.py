@@ -909,6 +909,70 @@ EXTERNAL_GADGET_CAVEAT = (
 )
 
 
+def render_plugins(context, sections):
+    """Render outputs for registered pure plugins selected in `sections`."""
+    from battar.analysis.plugins import run_registered
+
+    for result in run_registered(context, set(sections)):
+        name = result["name"]
+        banner(f"PLUGIN {name}")
+        if not result.get("ok"):
+            print(f"  {C.RED}[!] Plugin {name} failed safely; unrelated analysis continues: "
+                  f"{result.get('error')}{C.RESET}")
+            print()
+            continue
+        _render_plugin_value(result.get("output"), nested=False)
+        print()
+
+
+def _render_plugin_value(value, *, nested=False):
+    from battar.core.models import Finding
+
+    if value is None:
+        return
+    if isinstance(value, str):
+        for line in value.splitlines() or [""]:
+            print(f"  {line}")
+        return
+    if isinstance(value, Finding):
+        print(f"  {C.BOLD}{value.title}{C.RESET}")
+        print(f"      id={value.id}; category={value.category.value}; severity={value.severity.value}; "
+              f"confidence={value.confidence.value}; method={value.analysis_method.value}")
+        if value.conclusion:
+            print(f"      conclusion: {value.conclusion}")
+        if value.recommendation:
+            print(f"      recommendation: {value.recommendation}")
+        if value.tags:
+            print(f"      tags: {', '.join(value.tags)}")
+        for location in value.locations:
+            rendered_location = location.to_dict() if hasattr(location, "to_dict") else location
+            print(f"      location: {rendered_location}")
+        for evidence in value.evidence:
+            print(f"      evidence[{evidence.kind.value}; {evidence.confidence.value}; source={evidence.source or 'not stated'}]: "
+                  f"{evidence.description}")
+            if evidence.raw:
+                print(f"        raw: {evidence.raw}")
+            if evidence.value not in (None, "", {}, []):
+                print(f"        value: {evidence.value}")
+        return
+    if isinstance(value, list):
+        if not value:
+            print(f"  {C.YELLOW}No output returned{C.RESET}")
+        for item in value:
+            _render_plugin_value(item, nested=True)
+            if isinstance(item, (Finding, dict, list)):
+                print()
+        return
+    if isinstance(value, dict):
+        try:
+            rendered = json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False, default=repr)
+        except (TypeError, ValueError):
+            rendered = repr(value)
+        print(f"  {rendered.replace(chr(10), chr(10) + '  ')}")
+        return
+    print(f"  {value!r}")
+
+
 def render_cfg(result, args, section):
     """Rendering only for item-1 disasm/xrefs/callgraph; no analysis mutation."""
     title = {
@@ -2964,9 +3028,11 @@ from battar.cli_parsing import parse_args as _parse_args  # noqa: E402
 
 def parse_args(argv=None):
     """Root compatibility wrapper around :mod:`battar.cli_parsing`."""
+    from battar.analysis.plugins import registered_names
+
     return _parse_args(
         argv,
-        all_sections=CLI_SECTIONS,
+        all_sections=list(dict.fromkeys([*CLI_SECTIONS, *registered_names()])),
         default_limit=DEFAULT_LIMIT,
         version=__version__,
         dynamic_execution_flag=DYNAMIC_EXECUTION_FLAG,
@@ -3450,6 +3516,11 @@ def _main_single(args):
                             "missing": [],
                             "caveats": [],
                         }, args)
+
+                render_plugins(
+                    {"path": path, "format": ftype, "summary": summary, "sections": sorted(sections)},
+                    sections,
+                )
 
                 show_summary(summary)
                 typed_result = summary_to_analysis_result(path, summary, sections=sections)
